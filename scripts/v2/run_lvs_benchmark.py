@@ -51,7 +51,8 @@ def save(name, obj):
 def calib_from_dict(d):
     from velarya.geometry.se3 import exp_so3
 
-    return CameraCalibration(d["fov_deg"], d["rot90"], d["flip"], exp_so3(np.radians(d["mount_rotvec_deg"])), d["score"])
+    return CameraCalibration(d["fov_deg"], d["rot90"], d["flip"], exp_so3(np.radians(d["mount_rotvec_deg"])), d["score"],
+                             aspect=d.get("aspect", 1.0))
 
 
 def calibrate(seq, idx):

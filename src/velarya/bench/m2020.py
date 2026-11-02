@@ -113,7 +113,7 @@ def _read_raster_enu(path: str, site: _Site, half_m: float, gsd: float, h_site: 
     from rasterio.enums import Resampling
     from rasterio.windows import from_bounds
 
-    key = cache / f"{kind}_{int(half_m)}m_{gsd:g}.npy"
+    key = cache / f"{kind}_{int(half_m)}m_{gsd:g}.npy"  # cache is per site directory
     if key.exists():
         return np.load(key)
     n = int(round(2 * half_m / gsd)) + 1
@@ -136,8 +136,10 @@ def _read_raster_enu(path: str, site: _Site, half_m: float, gsd: float, h_site: 
         w = max(1, int(round(win.width / dec)))
         arr = ds.read(1, window=win, out_shape=(h, w), resampling=Resampling.average, masked=True)
         arr = np.ma.filled(arr.astype(np.float32), np.nan)
+        if ds.nodata is not None:
+            arr[arr == np.float32(ds.nodata)] = np.nan
         if kind == "dtm":
-            arr[arr < -1e30] = np.nan
+            arr[(arr < -1e30) | (arr <= -32000)] = np.nan
         elif kind == "ortho":
             arr[arr <= 0] = np.nan
         wt = ds.window_transform(win)

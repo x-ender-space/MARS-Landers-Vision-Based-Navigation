@@ -117,6 +117,7 @@ class PoseAlignHead:
     sigma_rot_rad: float = np.radians(0.3)
     min_zncc: float = 0.0  # real cross-source ZNCC is low even when registered; rely on covariance + χ² gate
     reject_ambiguous: bool = True
+    feature_fn: Callable[[np.ndarray], np.ndarray] | None = None  # overrides ``features`` (e.g. FM channels)
     min_coverage: float = 0.6
     search: CandidateSearch | None = None
     name: str = "pose_align"
@@ -131,7 +132,7 @@ class PoseAlignHead:
         if ref.coverage < self.min_coverage:
             return None
         prior = PosePrior(R_wc, np.asarray(C0, float), np.full(3, self.sigma_rot_rad), np.asarray(cov_prior, float))
-        feat = partial(FEATURES[self.features], **self.feature_kw)
+        feat = self.feature_fn or partial(FEATURES[self.features], **self.feature_kw)
         res = align_pose(np.nan_to_num(image, nan=float(np.nanmean(image))), ref, prior, features=feat, cfg=self.cfg)
         if res is None or res.zncc < self.min_zncc or (self.reject_ambiguous and res.ambiguous):
             return None

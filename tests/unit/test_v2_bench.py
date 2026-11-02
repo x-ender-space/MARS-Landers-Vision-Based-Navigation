@@ -68,3 +68,16 @@ def test_sequence_replay_runs(seq):
     out = run_sequence(s, PoseAlignHead(s.terrain, s.camera), None, SequenceConfig(prior_sigma_h=60))
     assert out["vision_attempts"] == 6
     assert out["vision_accepted"] >= 1
+
+
+def test_calibration_handles_non_square_rotated_images():
+    s = make_sequence(n_frames=6, width=160, fov_deg=60, tilt_deg=0, seed=8)
+    from velarya.geometry.terrain import render_view
+    from velarya.geometry import PinholeCamera
+    cam_t = PinholeCamera.from_fov(62, 160, 120)
+    for f in s.frames:  # re-render as 160x120 frames, stored rotated by 90°
+        f.image = np.rot90(np.nan_to_num(render_view(s.terrain, cam_t, f.R_wc_nav, f.C_true).image, nan=0.5), 1).copy()
+    cal, _ = s.split(0)
+    c = calibrate_camera(s, cal, width=160, fov_grid=(56, 60, 64, 68))
+    assert c.rot90 == 3 and abs(c.aspect - 0.75) < 1e-6 and abs(c.fov_deg - 62) <= 2
+    assert c.camera(160).height == 120 and c.image(s.frames[0].image, c.camera(160)).shape == (120, 160)

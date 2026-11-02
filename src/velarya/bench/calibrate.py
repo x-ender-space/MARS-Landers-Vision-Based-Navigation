@@ -48,9 +48,10 @@ class CameraCalibration:
     R_mount: np.ndarray = field(default_factory=lambda: np.eye(3))  # R_wc = R_wc_nav @ R_mount
     score: float = float("nan")
     log: list[dict] = field(default_factory=list)
+    aspect: float = 1.0  # height/width of the ORIENTED image
 
     def camera(self, width: int, height: int | None = None) -> PinholeCamera:
-        return PinholeCamera.from_fov(self.fov_deg, width, height)
+        return PinholeCamera.from_fov(self.fov_deg, width, height or int(round(width * self.aspect)))
 
     def image(self, img: np.ndarray, cam: PinholeCamera) -> np.ndarray:
         return resize_to(orient(img, self.rot90, self.flip), cam)
@@ -59,7 +60,7 @@ class CameraCalibration:
         return R_nav @ self.R_mount
 
     def to_dict(self) -> dict:
-        return {"fov_deg": self.fov_deg, "rot90": self.rot90, "flip": self.flip,
+        return {"fov_deg": self.fov_deg, "rot90": self.rot90, "flip": self.flip, "aspect": self.aspect,
                 "mount_rotvec_deg": np.degrees(log_so3(self.R_mount)).tolist(), "score": self.score}
 
 
@@ -128,10 +129,13 @@ def calibrate_camera(
         idx = [idx[j] for j in np.linspace(0, len(idx) - 1, max_frames).round().astype(int)]
     log: list[dict] = []
     dihedral = [(k, fl) for fl in (False, True) for k in range(4)] if search_orientation else [(0, False)]
+    h0, w0 = seq.frames[idx[0]].image.shape
+    asp = lambda k: (h0 / w0) if k % 2 == 0 else (w0 / h0)  # noqa: E731 - aspect after rot90^k
+    cam_for = lambda fov, k: PinholeCamera.from_fov(fov, width, int(round(width * asp(k))))  # noqa: E731
     best = (-2.0, 0, False, fov_grid[0])
     for fov in fov_grid:
-        cam = PinholeCamera.from_fov(fov, width)
         for k, fl in dihedral:
+            cam = cam_for(fov, k)
             s = _shift_score(seq, idx, cam, k, fl, np.eye(3))
             log.append({"stage": "coarse", "fov": fov, "rot90": k, "flip": fl, "score": s})
             if s > best[0]:
@@ -141,15 +145,15 @@ def calibrate_camera(
     for f2 in np.arange(fov - 2 * fine_step * 2, fov + 2 * fine_step * 2 + 1e-9, fine_step):
         if f2 <= 10:
             continue
-        s = _shift_score(seq, idx, PinholeCamera.from_fov(f2, width), k, fl, np.eye(3))
+        s = _shift_score(seq, idx, cam_for(f2, k), k, fl, np.eye(3))
         log.append({"stage": "fine", "fov": float(f2), "score": s})
         if s > best[0]:
             best = (s, k, fl, float(f2))
     _, k, fl, fov = best
-    cam = PinholeCamera.from_fov(fov, width)
+    cam = cam_for(fov, k)
     R_mount, z, n = estimate_mount(seq, idx, cam, k, fl, np.eye(3))
     log.append({"stage": "mount", "n": n, "zncc": z, "rotvec_deg": np.degrees(log_so3(R_mount)).tolist()})
-    return CameraCalibration(float(fov), int(k), bool(fl), R_mount, float(best[0]), log)
+    return CameraCalibration(float(fov), int(k), bool(fl), R_mount, float(best[0]), log, aspect=float(asp(k)))
 
 
 def fit_noise_floor(seq: BenchSequence, idx: list[int], calib: CameraCalibration, head, *,
@@ -178,3 +182,25 @@ def fit_noise_floor(seq: BenchSequence, idx: list[int], calib: CameraCalibration
     A = np.c_[np.ones(keep.sum()), g[keep] ** 2]
     coef, _ = nnls(A, y)
     return float(np.sqrt(coef[0])), float(np.sqrt(coef[1])), [(r.agl, r.err_h, r.sigma_h) for r in fx]
+
+
+def refine_fov(seq: BenchSequence, idx: list[int], calib: CameraCalibration, width: int, *,
+               span: float = 4.0, step: float = 0.5, max_frames: int = 10) -> CameraCalibration:
+    """Full-resolution FOV refinement: maximise the mean rotation-only alignment ZNCC at SPICE truth.
+
+    The coarse calibration scores FOV with a translation-tolerant correlation at low resolution, where a
+    scale error can be traded against the mount angle; at full resolution the scale mismatch dominates.
+    Calibration fold only.
+    """
+    sel = [i for i in idx if 150 < seq.frames[i].agl < 7000]
+    if len(sel) > max_frames:
+        sel = [sel[j] for j in np.linspace(0, len(sel) - 1, max_frames).round().astype(int)]
+    best = (-1.0, calib.fov_deg, calib.R_mount)
+    for fov in np.arange(calib.fov_deg - span, calib.fov_deg + span + 1e-9, step):
+        cam = PinholeCamera.from_fov(float(fov), width, int(round(width * calib.aspect)))
+        R_m, z, n = estimate_mount(seq, sel, cam, calib.rot90, calib.flip, calib.R_mount, iters=1)
+        calib.log.append({"stage": "fov_refine", "fov": float(fov), "zncc": z, "n": n})
+        if n >= max(3, len(sel) // 2) and z > best[0]:
+            best = (z, float(fov), R_m)
+    calib.fov_deg, calib.R_mount = best[1], best[2]
+    return calib
