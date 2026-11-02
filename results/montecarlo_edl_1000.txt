@@ -1,0 +1,14 @@
+=== MONTE-CARLO EDL DISPERSION CAMPAIGN | N=1000 trials ===
+success rate (landed within 50 m, fuel>0): 98.8%
+landed rate: 99.9%  | fuel-depletion aborts: 0.0%  | HDA diverts: 30%
+--- landing ellipse, ALL trials (miss to aimpoint, m) ---
+  P50    0.9   P90    2.2   P99   31.9   max  171.7
+--- landing ellipse, vision-available (954) ---
+  P50    0.9   P90    1.8   P99    3.4   max   24.9
+--- touchdown speed (m/s, soft<3) --- P50 1.18  P99 2.45
+--- nav error at touchdown (m) --- P50 0.7  P99 31.6
+--- fuel remaining (%) --- P50 52  P1(worst) 43  min 33
+--- failures (12): 6 miss>budget, 5 hard-touchdown, 0 fuel-abort, 1 no-land
+--- robustness: vision-outage trials (46): success 87%, P90 miss 65.1 m
+--- robustness: degraded-IMU trials (155): success 100%
+(landing ellipse + success rate = the statistical 'it works' evidence for a lander.)

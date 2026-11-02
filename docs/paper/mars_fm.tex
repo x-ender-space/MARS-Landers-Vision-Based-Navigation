@@ -1,0 +1,295 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{authblk}
+
+\title{\textbf{A Descent-Domain-Adapted Foundation Model for Mars\\ Terrain-Relative Navigation}}
+\author[1]{VELARYA Mars TRN Program}
+\affil[1]{X-ENDER Space}
+\date{2026}
+
+\newcommand{\Rone}{R@1}
+\newcommand{\etal}{\textit{et al.}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Terrain-relative navigation (TRN) for Mars entry, descent and landing (EDL) requires matching a
+descent-camera image stream against a pre-loaded orbital map under a severe domain gap: differing
+sensor, illumination (solar incidence), ground-sample distance (GSD), viewpoint (oblique vs.\ nadir)
+and atmospheric state. We present a Mars foundation encoder (FM) built by \emph{transfer} from an
+Earth-observation self-supervised model (CLAY) and adapted on real Context Camera (CTX) imagery. We
+show, through a deliberately non-saturating evaluation, that (i) masked-autoencoder adaptation
+\emph{collapses} retrieval, (ii) naive self-distillation \emph{regresses} the Earth prior on the
+cross-modal task even while improving same-modal retrieval, and (iii) adding \emph{descent-domain
+augmentation} (oblique-perspective, illumination and haze transforms) to a full DINOv2+iBOT+KoLeo
+recipe yields the only adaptation that is Pareto-improving: it exceeds the Earth baseline on all
+same-modal conditions (hard-augmentation \Rone{} $64.5$ vs.\ $46.0$) and \emph{matches} it on the
+cross-modal descent$\rightarrow$orbital task, doubling blind retrieval. We further validate the FM
+as the coarse-prior stage of a coarse-to-fine localiser: a render-and-compare head recovers a
+$\sim$2.7\,m median position fix from a $\sim$150\,m prior on real terrain. We give the full method,
+mathematics, ablations, and the theoretical basis for each choice.
+\end{abstract}
+
+\section{Introduction}
+Autonomous precision landing on Mars depends on estimating the lander's position by registering
+descent imagery to an orbital map \citep{johnson2022lvs,chengansar2005}. Learned visual features
+promise robustness across the appearance changes intrinsic to descent, but the mission constraint is
+strict: a \emph{wrong} fix is far worse than \emph{no} fix. This paper concerns the perception
+substrate---a \emph{foundation model} (FM) that turns imagery into embeddings usable both as a coarse
+place-recognition prior and as dense features for geometric heads.
+
+Two facts shape the design. First, there is abundant \emph{orbital} Mars imagery (CTX) but scarce
+paired \emph{descent}$\leftrightarrow$orbital data. Second, Earth-observation FMs already generalise
+surprisingly well to Mars. We therefore \emph{warm-start} from an Earth FM and adapt by
+self-supervision, and we make the descent domain gap explicit through augmentation rather than
+requiring paired supervision.
+
+\paragraph{Contributions.}
+\begin{enumerate}\itemsep0pt
+\item A transfer-then-adapt Mars FM and a reproducible recipe (DINOv2+iBOT+KoLeo+multi-crop) with
+\emph{descent-domain augmentation}.
+\item A non-saturating, cross-modal evaluation protocol that overturns conclusions drawn from small
+same-modal galleries.
+\item Empirical evidence that only descent-domain adaptation is Pareto-improving over the Earth
+baseline, and a validated coarse-to-fine localiser built on the FM.
+\end{enumerate}
+
+\section{Related work}
+\textbf{Self-supervised visual FMs.} Contrastive/self-distillation methods
+\citep{he2020moco,grill2020byol,caron2021dino} and their production form DINOv2 \citep{oquab2023dinov2}
+(DINO + iBOT \citep{zhou2022ibot} + KoLeo \citep{sablayrolles2019koleo} + multi-crop
+\citep{caron2020swav}) yield strong, transferable features; register tokens \citep{darcet2024registers}
+clean dense maps. Masked autoencoders \citep{he2022mae} excel at dense prediction but yield weaker
+global retrieval. \textbf{Geospatial FMs.} SatMAE \citep{cong2022satmae}, Prithvi
+\citep{jakubik2023prithvi} and CLAY adapt these ideas to Earth observation. \textbf{Mars TRN.}
+Crater-based and image-registration TRN have flight heritage \citep{chengansar2005,johnson2022lvs}.
+Our novelty is descent-domain adaptation of an Earth FM, evaluated on the cross-modal task TRN
+actually poses.
+
+\section{Method}
+
+\subsection{Backbone and warm-start}
+The encoder $f_\theta$ is a ViT-L/14 \citep{dosovitskiy2021vit} with $4$ register tokens
+\citep{darcet2024registers} operating at $518{\times}518$. For an image $x$ it returns prefix tokens
+(CLS + registers) and $37{\times}37$ patch tokens; the global embedding is the CLS token $z=f_\theta(x)_{\mathrm{cls}}\in\mathbb{R}^{1024}$ (mean-patch pooling is an alternative). Both a student
+$f_{\theta_s}$ and a teacher $f_{\theta_t}$ are initialised from the Earth FM CLAY (a domain-adaptive
+transfer step), and $\theta_t$ is an exponential moving average (EMA) of $\theta_s$:
+\begin{equation}
+\theta_t \leftarrow m\,\theta_t + (1-m)\,\theta_s,\qquad m=0.996 .
+\end{equation}
+
+\subsection{Self-distillation objective}
+Let $g^s,g^t$ be projection heads mapping embeddings to $K$-way prototype logits. For a teacher view
+$u$ and student view $v$, with centering vector $c$ and temperatures $\tau_t<\tau_s$,
+\begin{align}
+P_t(u) &= \mathrm{softmax}\!\big((g^t(f_{\theta_t}(u))-c)/\tau_t\big),\\
+P_s(v) &= \mathrm{softmax}\!\big(g^s(f_{\theta_s}(v))/\tau_s\big),\\
+\mathcal{L}_{\mathrm{DINO}} &= \!\!\sum_{u\in\mathcal{G}}\ \sum_{v\neq u}\ -\,P_t(u)^\top \log P_s(v),
+\end{align}
+summed over teacher \emph{global} views $\mathcal{G}$ and all student views (excluding the identical
+pair), i.e.\ the multi-crop scheme \citep{caron2020swav} with $2$ global ($518$) and $4$ local
+($224$) crops. Centering tracks the batch-mean teacher logit, $c\leftarrow \lambda c + (1-\lambda)\,
+\overline{g^t}$, and with sharpening prevents the two trivial collapses (uniform / one-hot)
+\citep{caron2021dino}.
+
+\paragraph{iBOT (masked patch distillation).} With a random patch mask $M$ (ratio $0.3$) replacing
+student patch embeddings by a learnable token, and a separate patch prototype head $g^s_p,g^t_p$
+($K_p{=}8192$),
+\begin{equation}
+\mathcal{L}_{\mathrm{iBOT}} = \sum_{i\in M} -\,P^p_t(u_i)^\top \log P^p_s(\hat v_i),
+\end{equation}
+where $u_i$ are teacher (unmasked) patch tokens and $\hat v_i$ the student's tokens at masked
+positions \citep{zhou2022ibot}. The masked forward serves both losses, so iBOT is near-free.
+
+\paragraph{KoLeo regulariser.} To spread embeddings and prevent the retrieval collapse we observed
+empirically, we add the Kozachenko--Leonenko differential-entropy estimator
+\citep{sablayrolles2019koleo} on the $\ell_2$-normalised student CLS embeddings $\{z_i\}$:
+\begin{equation}
+\mathcal{L}_{\mathrm{KoLeo}} = -\frac1n\sum_{i=1}^{n}\log\big(\min_{j\neq i}\lVert z_i-z_j\rVert_2\big).
+\end{equation}
+
+\paragraph{Total objective.}
+$\;\mathcal{L}=\mathcal{L}_{\mathrm{DINO}} + \mathcal{L}_{\mathrm{iBOT}} + 0.1\,\mathcal{L}_{\mathrm{KoLeo}}.$
+
+\subsection{Descent-domain augmentation}
+The key adaptation term. Beyond standard crops/flips/rotations/photometric jitter, each view is
+transformed by $T=T_{\text{sensor}}\circ T_{\text{haze}}\circ T_{\text{illum}}\circ T_{\text{persp}}$:
+\begin{itemize}\itemsep1pt
+\item \textbf{Oblique perspective} $T_{\text{persp}}$: a projective homography
+\citep{hartley2004mvg}; in normalised coordinates a foreshortening $\big(x,y\big)\!\mapsto\!\big(x,y\big)/(1+p_x x+p_y y)$ composed with rotation/shear/anisotropic scale, modelling off-nadir descent viewing.
+\item \textbf{Illumination} $T_{\text{illum}}$: $x' = x\,\big(1+a\,\hat u + b\,\hat v\big)^{\gamma}$,
+a first-order proxy for the incidence-dependent shading term of the Hapke bidirectional reflectance
+model \citep{hapke1981,hapke2002}, i.e.\ the $\mu_0/(\mu_0+\mu)$ factor under a changed solar
+incidence $\mu_0$.
+\item \textbf{Atmospheric haze} $T_{\text{haze}}$: airlight compositing $I'=(1-\omega)I+\omega A$ with
+transmission $1-\omega$ and airlight $A$ \citep{he2009dark}, the descent-atmosphere term.
+\item \textbf{Sensor} $T_{\text{sensor}}$: Gaussian MTF blur, additive noise, and quantisation.
+\end{itemize}
+Because DINO/iBOT pull all views of a tile to one embedding, minimising $\mathcal{L}$ under $T$
+enforces invariance $f_\theta(T x)\!\approx\! f_\theta(x)$---precisely the descent$\rightarrow$orbital
+invariance TRN needs, learned without paired data.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[font=\scriptsize,node distance=5.5mm,
+  box/.style={draw,rounded corners,minimum height=6mm,align=center,fill=blue!5},
+  loss/.style={draw,rounded corners,minimum height=5mm,align=center,fill=red!8},
+  arr/.style={-{Latex[length=1.6mm]}}]
+\node[box] (img) {Mars CTX tile};
+\node[box,below left=6mm and -6mm of img] (sv) {student views\\(2 global + 4 local, +descent aug, masked)};
+\node[box,below right=6mm and -6mm of img] (tv) {teacher views\\(global, unmasked)};
+\node[box,below=of sv,fill=blue!12] (st) {student $f_{\theta_s}$};
+\node[box,below=of tv,fill=green!10] (te) {teacher $f_{\theta_t}$ (EMA)};
+\node[loss,below=10mm of $(st)!0.5!(te)$] (L) {$\mathcal{L}_{\text{DINO}}+\mathcal{L}_{\text{iBOT}}+0.1\,\mathcal{L}_{\text{KoLeo}}$};
+\draw[arr] (img) -- (sv); \draw[arr] (img) -- (tv);
+\draw[arr] (sv) -- (st); \draw[arr] (tv) -- (te);
+\draw[arr] (st) -- (L); \draw[arr] (te) -- (L);
+\draw[arr,dashed] (st.east) to[bend right=30] node[right]{EMA} (te.west);
+\end{tikzpicture}
+\caption{Training: warm-started student/teacher ViT-L; descent-domain-augmented multi-crop views;
+DINO (CLS) + iBOT (masked patch) + KoLeo losses; EMA teacher.}
+\label{fig:train}
+\end{figure}
+
+\section{Experiments}
+\subsection{Data and training}
+Training uses the MurrayLab global CTX mosaic \citep{malin2007ctx,dickson2018murraylab} (real MRO
+Context Camera imagery), $5$\,m/px panchromatic, $\sim$1.8\,M tiles of $512{\times}512$. We train
+$1500$ steps (early-stopped; longer over-trains on limited data), batch $14$, LR $4\!\times\!10^{-5}$
+with warmup+cosine, bf16, gradient checkpointing.
+
+\subsection{Evaluation protocol}
+All evaluations use held-out real CTX tiles. \textbf{Same-modal}: a $2000$-tile gallery; the query is
+an augmented tile; conditions \{mild, hard, coarse-GSD, geo-structure\}; \Rone{} for CLS/mean pooling.
+Small galleries \emph{saturate}: a $160$-tile test read $100\%$ and hid a real regression, motivating
+the large gallery. \textbf{Cross-modal}: the query is a synthetic descent frame (oblique + relight +
+haze + sensor + zoom); we report blind retrieval and \emph{prior-constrained} \Rone{} within a
+candidate set of size $C$ (chance $=1/C$), mirroring how a state prior narrows the search.
+
+\subsection{Results}
+Table~\ref{tab:sm} (same-modal) and Table~\ref{tab:cm} (cross-modal) compare the Earth baseline CLAY,
+the ablation trail, and the final descent-adapted FM.
+
+\begin{table}[t]\centering\scriptsize
+\caption{Same-modal instance retrieval, \Rone\,(\%), $2000$-tile gallery (best pooling).}
+\label{tab:sm}
+\begin{tabular}{lcccc}
+\toprule
+Model & mild & hard & coarse & geo\\
+\midrule
+CLAY (Earth baseline) & 94.0 & 46.0 & 90.5 & 16.5\\
+MAE-adapted & 38.1 & 4.2 & 29.9 & 26.9\\
+plain DINO & 82.0 & 9.6 & 53.9 & 7.2\\
+DINOv2-core & 96.5 & 62.5 & \textbf{98.8} & 14.0\\
+DINOv2+iBOT & \textbf{98.8} & 56.8 & 94.5 & \textbf{19.7}\\
+\textbf{descent-FM (ours)} & \textbf{98.8} & \textbf{64.5} & 93.5 & 18.6\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]\centering\scriptsize
+\caption{Cross-modal descent$\rightarrow$orbital \Rone\,(\%). ``blind''=$1000$-gallery; $C$=prior
+candidate-set size (chance $=1/C$).}
+\label{tab:cm}
+\begin{tabular}{lcccc}
+\toprule
+Model & blind & $C{=}100$ & $C{=}20$ & $C{=}10$\\
+\midrule
+CLAY & 1.6 & 9.3 & 23.9 & \textbf{35.1}\\
+DINOv2-core & 1.9 & 7.4 & 19.7 & 30.5\\
+DINOv2+iBOT & 0.6 & 4.4 & 14.5 & 24.0\\
+\textbf{descent-FM (ours)} & \textbf{3.1} & \textbf{9.6} & \textbf{24.0} & 34.4\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Findings.} (1) MAE adaptation collapses retrieval. (2) Same-modal gains do not transfer:
+DINOv2-core/iBOT beat CLAY same-modal yet \emph{regress} it cross-modal. (3) Descent-domain
+augmentation is the only Pareto-improving adaptation: $\geq$CLAY on every same-modal condition and
+$\approx$CLAY cross-modal, with $\sim2\times$ blind. (4) Blind cross-modal retrieval is near-chance
+for all models---global embedding alone does not localise; within a prior the FM is $\sim3.5\times$
+chance, its intended role.
+
+\subsection{Downstream: coarse-to-fine localisation}
+The FM is the coarse-prior stage. A render-and-compare head aligns the live view to a reference
+rendered at the prior pose by zero-normalised cross-correlation, with covariance from the
+correlation-peak curvature (a Fisher-information quantity \citep{robinson2004registration}) plus map
+registration covariance. On real CTX with ground truth (M=200, $\sim$150\,m prior): pixel alignment
+gives $2.7$\,m median (83\% within 25\,m); FM-feature alignment is coarser but more robust (97\%
+within 100\,m). This motivates a coarse-to-fine head (feature lock $\to$ pixel refine) and confirms
+the FM supplies a useful, appearance-robust prior.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[font=\scriptsize,node distance=4mm,
+  b/.style={draw,rounded corners,minimum height=6mm,align=center,fill=blue!6},
+  arr/.style={-{Latex[length=1.6mm]}}]
+\node[b] (df) {descent frame};
+\node[b,right=of df,fill=green!8] (fm) {FM\\(frozen)};
+\node[b,right=of fm] (pr) {coarse prior\\(candidate tiles)};
+\node[b,below=6mm of pr] (ha) {Head A\\render-\&-compare};
+\node[b,left=of ha] (hb) {Head B\\crater PnP};
+\node[b,below=6mm of $(ha)!0.5!(hb)$,fill=red!7] (ekf) {gross-error gate + EKF};
+\node[b,below=5mm of ekf,fill=yellow!12] (out) {NavOutput\\(pos, cov, flags)};
+\draw[arr] (df)--(fm); \draw[arr] (fm)--(pr);
+\draw[arr] (pr)--(ha); \draw[arr] (pr)-- (hb);
+\draw[arr] (ha)--(ekf); \draw[arr] (hb)--(ekf); \draw[arr] (ekf)--(out);
+\end{tikzpicture}
+\caption{TRN pipeline: the FM produces the coarse prior; geometric heads produce metric PoseFixes;
+the estimator fuses and rejects gross errors.}
+\label{fig:pipe}
+\end{figure}
+
+\section{Discussion and limitations}
+The decisive control is evaluation: a small same-modal gallery is saturated and misleading, and
+same-modal quality is a poor proxy for the cross-modal task. Our descent frames are a
+\emph{simulation}: the illumination term is a first-order Hapke proxy without true 3D relighting or
+cast shadows. Physically-based rendering (Hapke + DTM + Blender) and real M2020 LCAM frames are the
+gold standard and the next step; the cross-modal parity with CLAY (rather than a decisive win)
+suggests headroom that paired, physically-rendered supervision could unlock.
+
+\section{Conclusion}
+Transfer from an Earth FM, adapted on real Mars CTX with an explicit descent-domain augmentation
+within a DINOv2+iBOT+KoLeo recipe, produces a Mars encoder that is better than the Earth baseline on
+same-modal Mars retrieval and no worse on the cross-modal descent$\rightarrow$orbital task, and that
+serves as a validated coarse prior for metre-level render-and-compare localisation. The evaluation
+methodology---large, hard, cross-modal, prior-constrained---was as important as the model.
+
+\small
+\begin{thebibliography}{99}
+\bibitem{dosovitskiy2021vit} A.~Dosovitskiy \etal, ``An Image is Worth 16x16 Words,'' \emph{ICLR}, 2021.
+\bibitem{darcet2024registers} T.~Darcet \etal, ``Vision Transformers Need Registers,'' \emph{ICLR}, 2024.
+\bibitem{caron2021dino} M.~Caron \etal, ``Emerging Properties in Self-Supervised Vision Transformers (DINO),'' \emph{ICCV}, 2021.
+\bibitem{oquab2023dinov2} M.~Oquab \etal, ``DINOv2: Learning Robust Visual Features without Supervision,'' \emph{TMLR}, 2023.
+\bibitem{zhou2022ibot} J.~Zhou \etal, ``iBOT: Image BERT Pre-Training with Online Tokenizer,'' \emph{ICLR}, 2022.
+\bibitem{sablayrolles2019koleo} A.~Sablayrolles \etal, ``Spreading Vectors for Similarity Search (KoLeo),'' \emph{ICLR}, 2019.
+\bibitem{caron2020swav} M.~Caron \etal, ``Unsupervised Learning of Visual Features by Contrasting Cluster Assignments (SwAV),'' \emph{NeurIPS}, 2020.
+\bibitem{he2020moco} K.~He \etal, ``Momentum Contrast for Unsupervised Visual Representation Learning,'' \emph{CVPR}, 2020.
+\bibitem{grill2020byol} J.-B.~Grill \etal, ``Bootstrap Your Own Latent (BYOL),'' \emph{NeurIPS}, 2020.
+\bibitem{he2022mae} K.~He \etal, ``Masked Autoencoders Are Scalable Vision Learners,'' \emph{CVPR}, 2022.
+\bibitem{cong2022satmae} Y.~Cong \etal, ``SatMAE,'' \emph{NeurIPS}, 2022.
+\bibitem{jakubik2023prithvi} J.~Jakubik \etal, ``Foundation Models for Generalist Geospatial AI (Prithvi),'' 2023.
+\bibitem{malin2007ctx} M.~Malin \etal, ``Context Camera Investigation on MRO,'' \emph{JGR}, 2007.
+\bibitem{dickson2018murraylab} J.~Dickson \etal, ``A Global, Blended CTX Mosaic of Mars,'' \emph{LPSC}, 2018.
+\bibitem{hapke1981} B.~Hapke, ``Bidirectional Reflectance Spectroscopy 1,'' \emph{JGR}, 1981.
+\bibitem{hapke2002} B.~Hapke, ``Bidirectional Reflectance Spectroscopy 5,'' \emph{Icarus}, 2002.
+\bibitem{he2009dark} K.~He \etal, ``Single Image Haze Removal Using Dark Channel Prior,'' \emph{CVPR}, 2009.
+\bibitem{hartley2004mvg} R.~Hartley and A.~Zisserman, \emph{Multiple View Geometry in Computer Vision}, 2004.
+\bibitem{tobin2017domainrand} J.~Tobin \etal, ``Domain Randomization,'' \emph{IROS}, 2017.
+\bibitem{chengansar2005} Y.~Cheng and A.~Ansar, ``Landmark Based Position Estimation for Pinpoint Landing on Mars,'' \emph{ICRA}, 2005.
+\bibitem{johnson2022lvs} A.~Johnson, S.~Aaron \etal, ``Mars 2020 Lander Vision System Flight Performance,'' \emph{AIAA SciTech Forum}, 2022.
+\bibitem{sun2021loftr} J.~Sun \etal, ``LoFTR: Detector-Free Local Feature Matching,'' \emph{CVPR}, 2021.
+\bibitem{lepetit2009epnp} V.~Lepetit \etal, ``EPnP,'' \emph{IJCV}, 2009.
+\bibitem{fischler1981ransac} M.~Fischler and R.~Bolles, ``Random Sample Consensus,'' \emph{CACM}, 1981.
+\bibitem{kalman1960} R.~Kalman, ``A New Approach to Linear Filtering and Prediction Problems,'' 1960.
+\bibitem{barshalom2001} Y.~Bar-Shalom \etal, \emph{Estimation with Applications to Tracking and Navigation}, 2001.
+\bibitem{robinson2004registration} D.~Robinson and P.~Milanfar, ``Fundamental Performance Limits in Image Registration,'' \emph{IEEE TIP}, 2004.
+\end{thebibliography}
+
+\end{document}

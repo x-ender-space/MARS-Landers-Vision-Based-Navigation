@@ -1,0 +1,23 @@
+# VELARYA root Hydra config.
+#
+# The `profile` group is THE three-way switch (laptop / spark / cloud). It carries the
+# capability flags and path roots; every component config references those, never an
+# absolute path. When `profile` is left as the auto-detect sentinel, velarya.env.detect
+# resolves it at runtime (overridable with `profile=spark` or VELARYA_PROFILE).
+
+# `laptop` is the safe default (no downloads, no training). On Spark/cloud pass
+# `profile=spark`/`profile=cloud`, or set VELARYA_PROFILE, or rely on the CLI's
+# auto-detection (velarya.env.detect) which overrides this default when no profile
+# was given explicitly.
+defaults:
+  - profile: laptop
+  - paths: default
+  - fm: vit_b
+  - train: default
+  - _self_
+
+# A human label for the run; used in provenance + experiment tracking.
+run:
+  name: dev
+  seed: 1234
+  deterministic: true

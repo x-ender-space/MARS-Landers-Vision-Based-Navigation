@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# VELARYA runtime artifacts (data never lives in git — DVC pointers only)
+.data/
+.cache/
+.checkpoints/
+.mlruns/
+releases/
+*.tar
+*.npy
+outputs/        # hydra run dirs
+.hydra/
+
+# OS
+.DS_Store
+
+# large media
+*.mp4
+.venv/

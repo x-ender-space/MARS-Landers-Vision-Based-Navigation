@@ -1,0 +1,21 @@
+# DGX Spark profile — ingest, geodesy, tiling, most training, FAISS, rendering, flywheel.
+name: spark
+device: cuda
+bf16: true                # GB10: memory is fine, bandwidth is the limit — use bf16 + ckpt
+
+capabilities:
+  allow_download: true
+  allow_train: true
+  has_isis: true
+  has_blender: true
+  full_corpus: false      # full-corpus / ViT-L pretrain bursts to cloud, not Spark
+  faiss_gpu: true
+
+dataloader:
+  backend: webdataset
+  num_workers: 8
+
+# Memory is not the constraint on GB10; bandwidth is. Defaults reflect that.
+train:
+  grad_accum: 4
+  activation_checkpointing: true

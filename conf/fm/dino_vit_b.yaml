@@ -1,0 +1,23 @@
+# DINOv2 — the CHEAP path: ViT-B, warm-started from the MAE checkpoint, 2-view (no maximal
+# multi-crop). This is the recommended DINOv2 upgrade — an order of magnitude cheaper than a
+# cold ViT-L run (see docs/cloud_estimate.md), and usually all a nav backbone needs.
+size: vit_b
+patch: 16
+fusion_mode: attn
+objective: dino          # mae | dino
+n_mineral_classes: 12
+agg: gem
+
+# Continue from an existing Mars MAE checkpoint (the big lever: DINOv2 sharpens an already-good
+# representation, so it needs far fewer epochs). Set to the fm_vit_b.pt produced by the MAE run.
+warm_start_from: null    # e.g. ${paths.checkpoint_root}/fm_vit_b.pt
+warm_start: null         # Earth-FM warm start already spent in the MAE stage; not re-applied
+
+# DINO/iBOT knobs (kept modest — the cost drivers). Trimmed multi-crop; raise only if the FM
+# eval says dense-feature quality is the bottleneck.
+dino:
+  n_prototypes: 4096
+  mask_ratio: 0.5
+  teacher_temp: 0.04
+  student_temp: 0.1
+  teacher_momentum: 0.996

@@ -1,0 +1,12 @@
+# Laptop dev environment (macOS, CPU). Authoring + unit tests only.
+# No ISIS/ASP, no GPU, no dataset access. Pure-python + CPU torch.
+name: velarya-laptop
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - numpy>=1.24
+  - scipy>=1.10
+  - pip:
+      - -e ..[dev]

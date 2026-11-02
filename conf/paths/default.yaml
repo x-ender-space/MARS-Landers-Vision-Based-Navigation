@@ -1,0 +1,9 @@
+# Path roots. Resolved from env vars so the same config works on every machine.
+# Components reference paths.* — never a literal absolute path.
+data_root: ${oc.env:VELARYA_DATA,./.data}
+cache_root: ${oc.env:VELARYA_CACHE,./.cache}
+shard_root: ${oc.env:VELARYA_SHARDS,${.data_root}/shards}
+manifest_root: ${oc.env:VELARYA_MANIFESTS,${.data_root}/manifests}
+checkpoint_root: ${oc.env:VELARYA_CHECKPOINTS,./.checkpoints}
+release_root: ${oc.env:VELARYA_RELEASES,./releases}
+mlflow_uri: ${oc.env:VELARYA_MLFLOW,file:./.mlruns}
