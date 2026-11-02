@@ -35,6 +35,9 @@ class NavigatorConfig:
     vision_alt_window_m: tuple[float, float] = (60.0, 12000.0)
     horizontal_only: bool = True  # monocular TRN: trust x/y, leave z to altimeter
     max_consecutive_rejects: int = 5
+    gate_velocity: bool = True
+    gate_altimeter: bool = True
+    isolate_sensors: tuple[str, ...] = ("vision",)  # sensors that may be permanently isolated by FDIR
     cov_floor_m: float = 1.0  # never claim better than this 1σ (registration/map error floor)
 
 
@@ -73,19 +76,27 @@ class TRNNavigator:
 
     # ---- aiding ----
     def _gated(self, sensor: str, innov: np.ndarray, S: np.ndarray) -> tuple[bool, float]:
-        if not self.health.healthy(sensor):
+        isolable = sensor in self.cfg.isolate_sensors
+        if isolable and not self.health.healthy(sensor):
             return False, np.inf
         ok, nis = nis_gate(innov, S, self.cfg.gate_confidence)
-        self.health.report(sensor, ok)
+        if isolable:
+            self.health.report(sensor, ok)
         return ok, nis
 
     def altimeter(self, alt_m: float, sigma_m: float) -> bool:
+        if not self.cfg.gate_altimeter:
+            self.ins.update_altimeter(alt_m, sigma_m)
+            return True
         ok, _ = self._gated("altimeter", np.array([alt_m - self.ins.p[2]]), self.ins.P[2:3, 2:3] + sigma_m**2)
         if ok:
             self.ins.update_altimeter(alt_m, sigma_m)
         return ok
 
     def velocity(self, v: np.ndarray, cov3: np.ndarray) -> bool:
+        if not self.cfg.gate_velocity:
+            self.ins.update_velocity(v, cov3)
+            return True
         ok, _ = self._gated("velocity", np.asarray(v) - self.ins.v, self.ins.P[3:6, 3:6] + cov3)
         if ok:
             self.ins.update_velocity(v, cov3)

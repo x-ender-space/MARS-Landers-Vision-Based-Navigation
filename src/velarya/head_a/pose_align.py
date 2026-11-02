@@ -138,7 +138,13 @@ def translation_seed(
     return sol.C if sol is not None else None
 
 
-def align_pose(
+def align_pose(*args, **kwargs) -> PoseAlignResult | None:
+    # numpy+Accelerate (macOS) raises spurious FP warnings inside well-conditioned matmuls
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        return _align_pose(*args, **kwargs)
+
+
+def _align_pose(
     live_img: np.ndarray,
     ref: RenderedView,
     prior: PosePrior,
