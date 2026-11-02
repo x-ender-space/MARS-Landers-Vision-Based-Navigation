@@ -150,3 +150,31 @@ def calibrate_camera(
     R_mount, z, n = estimate_mount(seq, idx, cam, k, fl, np.eye(3))
     log.append({"stage": "mount", "n": n, "zncc": z, "rotvec_deg": np.degrees(log_so3(R_mount)).tolist()})
     return CameraCalibration(float(fov), int(k), bool(fl), R_mount, float(best[0]), log)
+
+
+def fit_noise_floor(seq: BenchSequence, idx: list[int], calib: CameraCalibration, head, *,
+                    prior_sigma_h: float = 150.0, seeds: int = 1) -> tuple[float, float, list[tuple]]:
+    """Fit (σ_m, σ_px) of the unmodelled error on the CALIBRATION fold.
+
+    Runs ``head`` from dispersed priors on calibration frames and fits per-axis error variance
+    e²/2 ≈ σ_m² + σ_px²·g² + σ_claimed² (g = ground pixel size) by non-negative least squares on the
+    excess over the head's own claimed variance. Gross outliers (> 5× robust scale) are excluded so the
+    floor describes the nominal error, not the failure tail the gate must catch.
+    """
+    from scipy.optimize import nnls
+
+    from velarya.bench.runner import run_single_frame
+
+    rows = run_single_frame(seq, head, idx, calib, prior_sigma_h=prior_sigma_h, seeds=seeds)
+    fx = [r for r in rows if r.status == "fix"]
+    if len(fx) < 4:
+        return 0.0, 0.0, []
+    e2 = np.array([r.err_h**2 / 2 for r in fx])
+    claimed = np.array([r.sigma_h**2 for r in fx])
+    g = np.array([r.agl / seq.camera.fx for r in fx])
+    scale = np.median(np.sqrt(e2))
+    keep = np.sqrt(e2) < 5 * max(scale, 1e-6)
+    y = np.clip(e2[keep] - claimed[keep], 0, None)
+    A = np.c_[np.ones(keep.sum()), g[keep] ** 2]
+    coef, _ = nnls(A, y)
+    return float(np.sqrt(coef[0])), float(np.sqrt(coef[1])), [(r.agl, r.err_h, r.sigma_h) for r in fx]

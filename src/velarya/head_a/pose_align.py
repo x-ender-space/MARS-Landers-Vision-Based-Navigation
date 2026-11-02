@@ -40,6 +40,9 @@ class PoseAlignConfig:
     min_points: int = 80
     search: bool = True  # global translation search to seed the basin
     search_gate_px: float = 40.0
+    n_hypotheses: int = 3  # ZNCC peaks refined as competing seeds (plus the prior centre)
+    ambiguity_ratio: float = 0.9  # a far hypothesis within this zncc ratio of the best => ambiguous
+    ambiguity_min_m: float = 30.0
 
 
 @dataclass
@@ -68,6 +71,8 @@ class PoseAlignResult:
     zncc: float  # final normalised correlation between live and reference features (diagnostic)
     sigma_feat: float
     history: list[dict] = field(default_factory=list)
+    ambiguous: bool = False
+    n_hypotheses: int = 1
 
     @property
     def cov_pos(self) -> np.ndarray:
@@ -108,34 +113,46 @@ def _zncc(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
 
 
-def translation_seed(
-    live_feat: np.ndarray, ref: RenderedView, ref_feat: np.ndarray, R_wc: np.ndarray, gate_px: float
-) -> np.ndarray | None:
-    """Global image-shift search → camera-centre correction (known attitude).
+def translation_seeds(
+    live_feat: np.ndarray, ref: RenderedView, ref_feat: np.ndarray, R_wc: np.ndarray, k: int = 3,
+    nms_px: int = 8,
+) -> list[np.ndarray]:
+    """Global image-shift search → up to ``k`` camera-centre hypotheses (known attitude).
 
-    ``align_translation`` gives s with live(u) ≈ ref(u − s): the ref pixel u_r shows up at u_r + s in the
+    The ZNCC surface gives shifts s with live(u) ≈ ref(u − s): the ref pixel u_r shows up at u_r + s in the
     live frame, i.e. the world point X(u_r) is seen along the bearing of (u_r + s). With attitude known,
-    each such pair constrains the centre linearly (bearing LS), so a dense grid of pairs gives C.
+    each such pair constrains the centre linearly (bearing LS), so a dense grid of pairs gives C. Real
+    cross-source frames sometimes put the global maximum on a wrong peak, so the top-k peaks (NMS) are
+    all returned and the caller refines each.
     """
+    from velarya.head_a.render_compare import _zncc_surface
     from velarya.matching.pose_solver import position_from_bearings
 
-    a = align_coarse_to_fine(live_feat[0], ref_feat[0])
-    s = a.shift_xy_px
-    if not np.all(np.isfinite(s)) or np.linalg.norm(s) > 0.45 * min(live_feat.shape[1:]):
-        return None
+    corr = _zncc_surface(live_feat[0].astype(float), ref_feat[0].astype(float))
+    h, w = corr.shape
     cam = ref.camera
     vv, uu = np.mgrid[4 : cam.height - 4 : 8, 4 : cam.width - 4 : 8]
     uv_r = np.stack([uu.ravel(), vv.ravel()], 1).astype(float)
-    ok = ref.valid[uv_r[:, 1].astype(int), uv_r[:, 0].astype(int)]
-    uv_l = uv_r + s
-    ok &= cam.in_image(uv_l)
-    if ok.sum() < 20:
-        return None
-    X = ref.points[uv_r[ok, 1].astype(int), uv_r[ok, 0].astype(int)]
-    b_world = cam.rays(uv_l[ok]) @ R_wc.T
-    sol = position_from_bearings(X, b_world)
-    del gate_px
-    return sol.C if sol is not None else None
+    valid_r = ref.valid[uv_r[:, 1].astype(int), uv_r[:, 0].astype(int)]
+    c = corr.copy()
+    out: list[np.ndarray] = []
+    for _ in range(k):
+        cy, cx = np.unravel_index(int(np.argmax(c)), c.shape)
+        if not np.isfinite(c[cy, cx]):
+            break
+        c[max(0, cy - nms_px): cy + nms_px + 1, max(0, cx - nms_px): cx + nms_px + 1] = -np.inf
+        s_ = np.array([cx - w // 2, cy - h // 2], float)
+        if np.linalg.norm(s_) > 0.45 * min(h, w):
+            continue
+        uv_l = uv_r + s_
+        ok = valid_r & cam.in_image(uv_l)
+        if ok.sum() < 20:
+            continue
+        X = ref.points[uv_r[ok, 1].astype(int), uv_r[ok, 0].astype(int)]
+        sol = position_from_bearings(X, cam.rays(uv_l[ok]) @ R_wc.T)
+        if sol is not None:
+            out.append(sol.C)
+    return out
 
 
 def align_pose(*args, **kwargs) -> PoseAlignResult | None:
@@ -165,11 +182,28 @@ def _align_pose(
     live_full = features(live_img)
     ref_full = features(ref_img)
 
+    inits = [C]
     if cfg.search:
-        C_seed = translation_seed(live_full, ref, ref_full, R, cfg.search_gate_px)
-        if C_seed is not None:
-            C = np.array([C_seed[0], C_seed[1], C[2]])  # seed horizontal only; altitude from prior
+        for Cs in translation_seeds(live_full, ref, ref_full, R, k=cfg.n_hypotheses):
+            inits.append(np.array([Cs[0], Cs[1], C[2]]))  # seed horizontal only; altitude from prior
+    results = [r for r in (_refine(live_full, ref_full, ref, prior, Lam, R, Ci, cfg) for Ci in inits) if r is not None]
+    if not results:
+        return None
+    results.sort(key=lambda r: -r.zncc)
+    best = results[0]
+    sig = np.sqrt(np.max(np.linalg.eigvalsh(best.cov_pos[:2, :2])))
+    for other in results[1:]:
+        far = np.linalg.norm(other.C[:2] - best.C[:2]) > max(3.0 * sig, cfg.ambiguity_min_m)
+        if far and other.zncc > cfg.ambiguity_ratio * best.zncc:
+            best.ambiguous = True
+    best.n_hypotheses = len(results)
+    return best
 
+
+def _refine(live_full, ref_full, ref, prior, Lam, R, C, cfg) -> PoseAlignResult | None:
+    cam = ref.camera
+    R = R.copy()
+    C = np.asarray(C, float).copy()
     history: list[dict] = []
     H_last = None
     sigma2 = 1.0

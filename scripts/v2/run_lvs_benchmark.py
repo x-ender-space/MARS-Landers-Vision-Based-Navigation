@@ -25,12 +25,14 @@ require_memory(20)
 
 import numpy as np  # noqa: E402
 
-from velarya.bench.calibrate import CameraCalibration, calibrate_camera  # noqa: E402
+from velarya.bench.calibrate import CameraCalibration, calibrate_camera, estimate_mount, fit_noise_floor  # noqa: E402
 from velarya.bench.m2020 import load_m2020_sequence  # noqa: E402
 from velarya.bench.runner import SequenceConfig, run_sequence, run_single_frame, summarize  # noqa: E402
 from velarya.matching import available_matchers, get_matcher  # noqa: E402
 from velarya.registry import RunRecord, record_run  # noqa: E402
-from velarya.runtime.vision import CandidateSearch, MatcherHead, NadirTranslationHead, PoseAlignHead  # noqa: E402
+from velarya.runtime.vision import (  # noqa: E402
+    CandidateSearch, MatcherHead, NadirTranslationHead, NoiseFloorHead, PoseAlignHead,
+)
 
 OUT = "/mnt/mars-trn/v2/results"
 os.makedirs(OUT, exist_ok=True)
@@ -56,6 +58,11 @@ def calibrate(seq, idx):
     seq.camera = seq.camera.__class__.from_fov(90, W_CAL)
     c = calibrate_camera(seq, idx, width=W_CAL, fov_grid=(70, 75, 80, 85, 90, 95), max_frames=14)
     seq.camera = c.camera(W)
+    # refine the mounting at full benchmark resolution (1 px at 256 ≈ 0.34°)
+    sel = [i for i in idx if 150 < seq.frames[i].agl < 7000]
+    R_m, z, n = estimate_mount(seq, sel, seq.camera, c.rot90, c.flip, c.R_mount, iters=2)
+    c.R_mount = R_m
+    c.log.append({"stage": "mount_fullres", "n": n, "zncc": z})
     return c
 
 
@@ -65,11 +72,13 @@ def mount_zncc(c):
 
 
 def cadence_irregularity(seq):
-    """Std of successive frame-interval changes (s): LVS shoots at a steady cadence, so the correct
-    SCLK interpretation gives near-constant intervals."""
+    """Mean |change of successive frame intervals| (s). LVS shoots at a steady cadence (~3.37 s early):
+    the correct SCLK reading gives ≈constant intervals (3.4, 3.3, 3.4 …); the wrong 'ticks' reading
+    drops the fraction and yields integer-second jitter (3, 3, 4, 3, 3, 4 …). The mean (not the median)
+    is required — the median of that 3/3/4 pattern is ~0 and picks the wrong answer."""
     t = np.sort([f.meta["et"] for f in seq.frames])
     d = np.diff(t)
-    return float(np.median(np.abs(np.diff(d))))
+    return float(np.mean(np.abs(np.diff(d))))
 
 
 def stage_timing(args):
@@ -133,11 +142,18 @@ def stage_heads(args, mode):
         cal, test = seq.split(fold)
         c = calibrate(seq, cal)
         calibs[fold] = c.to_dict()
+        calibs[f"floors_{fold}"] = {}
         log(f"[fold {fold}] calib {c.to_dict()}  test frames {len(test)}")
+        floors = {}
         for name, head in build_heads(seq, which, fm_clay).items():
             t = time.time()
+            if name != "nadir_v1":  # nadir_v1 stays exactly as v1 shipped it (the faithful baseline)
+                sm, sp, _ = fit_noise_floor(seq, cal, c, head, prior_sigma_h=args.prior)
+                floors[name] = (sm, sp)
+                head = NoiseFloorHead(head, sm, sp, seq.camera.fx)
             rows = run_single_frame(seq, head, test, c, prior_sigma_h=args.prior, seeds=args.seeds)
             all_rows.setdefault(name, []).extend([r.__dict__ for r in rows])
+            calibs[f"floors_{fold}"][name] = floors.get(name)
             m = summarize(rows)
             log(f"[fold {fold}] {name:16s} fix {m['fix_rate']:.2f} med {m.get('median_m', float('nan')):8.1f} "
                 f"p90 {m.get('p90_m', float('nan')):8.1f} <25m {m.get('frac_lt25', float('nan')):.2f} "
@@ -156,12 +172,17 @@ def stage_heads(args, mode):
     return summary, calibs
 
 
-def stage_sequence(args, mode, best_head, calib):
+def with_floor(name, head, floors, fx):
+    f = (floors or {}).get(name)
+    return NoiseFloorHead(head, f[0], f[1], fx) if (f and head is not None) else head
+
+
+def stage_sequence(args, mode, best_head, calib, floors=None):
     seq = load_m2020_sequence(sclk_fraction=mode, width=W)
     c = calib_from_dict(calib)
     seq.camera = c.camera(W)
     out = {}
-    heads = build_heads(seq, [best_head, "nadir_v1"])
+    heads = {k: with_floor(k, h, floors, seq.camera.fx) for k, h in build_heads(seq, [best_head, "nadir_v1"]).items()}
     heads["none"] = None
     for name, head in heads.items():
         rs = []
@@ -180,7 +201,7 @@ def stage_sequence(args, mode, best_head, calib):
     return out
 
 
-def stage_fm(args, mode, calib):
+def stage_fm(args, mode, calib, floors=None):
     from velarya.fm.dense import FrozenViT
 
     seq = load_m2020_sequence(sclk_fraction=mode, width=W)
@@ -194,8 +215,11 @@ def stage_fm(args, mode, calib):
         "search_fm_rc": PoseAlignHead(T, cam, search=CandidateSearch(T, cam, embed_fn=rc.embed), name="pose_search_fm"),
     }
     idx = list(range(len(seq.frames)))
+    fl = (floors or {}).get("pose_lcn")
     out = {}
     for name, head in variants.items():
+        if fl:
+            head = NoiseFloorHead(head, fl[0], fl[1], cam.fx)
         t = time.time()
         rows = run_single_frame(seq, head, idx, c, prior_sigma_h=args.wide_prior, seeds=1)
         m = summarize(rows)
@@ -253,7 +277,9 @@ def main():
                                      / max(summary[k]["fix_rate"], 1e-3))) if cands else "pose_lcn"
     log(f"best head: {best}")
     calib = calibs.get(0, calibs.get("0"))
-    for st, fn in (("sequence", lambda: stage_sequence(args, mode, best, calib)), ("fm", lambda: stage_fm(args, mode, calib)),
+    floors = calibs.get("floors_0")
+    for st, fn in (("sequence", lambda: stage_sequence(args, mode, best, calib, floors)),
+                   ("fm", lambda: stage_fm(args, mode, calib, floors)),
                    ("mc", lambda: stage_mc(args, best))):
         if st in stages:
             try:

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Callable
 
 import numpy as np
@@ -111,9 +112,11 @@ class PoseAlignHead:
     terrain: TerrainMap
     camera: PinholeCamera
     features: str = "lcn"
+    feature_kw: dict = field(default_factory=lambda: {"sigma": 16.0, "pre_blur": 1.0})  # tuned on real cal fold
     cfg: PoseAlignConfig = field(default_factory=PoseAlignConfig)
     sigma_rot_rad: float = np.radians(0.3)
-    min_zncc: float = 0.15
+    min_zncc: float = 0.0  # real cross-source ZNCC is low even when registered; rely on covariance + χ² gate
+    reject_ambiguous: bool = True
     min_coverage: float = 0.6
     search: CandidateSearch | None = None
     name: str = "pose_align"
@@ -128,12 +131,44 @@ class PoseAlignHead:
         if ref.coverage < self.min_coverage:
             return None
         prior = PosePrior(R_wc, np.asarray(C0, float), np.full(3, self.sigma_rot_rad), np.asarray(cov_prior, float))
-        res = align_pose(np.nan_to_num(image, nan=float(np.nanmean(image))), ref, prior,
-                         features=FEATURES[self.features], cfg=self.cfg)
-        if res is None or res.zncc < self.min_zncc:
+        feat = partial(FEATURES[self.features], **self.feature_kw)
+        res = align_pose(np.nan_to_num(image, nan=float(np.nanmean(image))), ref, prior, features=feat, cfg=self.cfg)
+        if res is None or res.zncc < self.min_zncc or (self.reject_ambiguous and res.ambiguous):
             return None
         return VisionFix(res.C, res.cov_pos, self.name, res.R_wc,
-                         {"zncc": res.zncc, "n": res.n_points, "searched": bool(np.any(C0 != C_prior))})
+                         {"zncc": res.zncc, "n": res.n_points, "searched": bool(np.any(C0 != C_prior)),
+                          "hyp": res.n_hypotheses})
+
+
+@dataclass
+class NoiseFloorHead:
+    """Adds a fitted model-error floor to any head's covariance: σ² = σ_m² + (σ_px · ground-pixel)².
+
+    The geometric (Hessian / reprojection) covariance only knows about image noise; real frames add
+    unmodelled terms (camera model residuals, map/DTM error, ground-truth error) that are fitted on the
+    calibration fold by ``bench.calibrate.fit_noise_floor`` — never on test frames.
+    """
+
+    head: object
+    sigma_m: float = 0.0
+    sigma_px: float = 0.0
+    focal_px: float = 1.0
+
+    @property
+    def name(self) -> str:
+        return getattr(self.head, "name", "head")
+
+    def __call__(self, image, R_wc, C_prior, cov_prior):
+        fx = self.head(image, R_wc, C_prior, cov_prior)
+        if fx is None:
+            return None
+        rng = max(float(C_prior[2]) - 0.0, 1.0)
+        if hasattr(self.head, "terrain"):
+            rng = max(float(C_prior[2] - self.head.terrain.height(np.array(C_prior[0]), np.array(C_prior[1]))), 1.0)
+        var = self.sigma_m**2 + (self.sigma_px * rng / self.focal_px) ** 2
+        cov = np.array(fx.cov, float).copy()
+        cov[:2, :2] += np.eye(2) * var
+        return VisionFix(fx.C, cov, fx.source, fx.R_wc, {**fx.diag, "floor_m": float(np.sqrt(var))})
 
 
 @dataclass

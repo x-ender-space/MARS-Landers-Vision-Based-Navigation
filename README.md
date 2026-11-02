@@ -14,6 +14,25 @@ auto-detected from hardware but always overridable with `profile=<name>` or `VEL
 Capability flags on the profile (`allow_download`, `allow_train`, `has_isis`, `full_corpus`)
 gate every verb, so dataset downloads and training are *impossible* on the laptop profile.
 
+
+## v2 (this folder) — what changed vs `../velarya` (kept untouched as the v1 backup)
+
+v2 retargets the program at its real bottleneck: **metric navigation on real descent imagery**.
+Full write-up and results: [docs/V2_PROGRAM.md](docs/V2_PROGRAM.md).
+
+| Plan item | v2 module |
+|---|---|
+| P0 reproducibility | git repo; all DGX scripts merged into `scripts/`; `velarya.registry` (one JSON record per run, git sha + config + artifact hashes) |
+| P0 runtime | `velarya.runtime.TRNNavigator` (error-state INS + χ² gates + FDIR isolation + vision heads); `HeadA(feature_fn=…)` now runs the validated coarse→fine v2 path |
+| P1 real benchmark | `velarya.bench` — real M2020 LVS frames vs SPICE truth, true-ENU Jezero map, descent-CK attitude, camera self-calibration on a disjoint fold |
+| P2 full-pose Head A | `velarya.geometry` (camera, ray-cast camera-frame rendering) + `velarya.head_a.pose_align` (6-DoF direct alignment, Hessian covariance) |
+| P3 matchers | `velarya.matching` (zncc / SIFT / LoFTR / LightGlue / RoMa adapters; bearing-LS and PnP solvers) |
+| P4 statistics | `velarya.montecarlo` (campaign on the runtime; vision error model resampled from real-benchmark rows) |
+| P5 FM question | `CandidateSearch(embed_fn=…)` ablation + `velarya.flight.compute_budget` |
+
+Run the real benchmark on the DGX: `source marstrn_v2.env && python scripts/v2/run_lvs_benchmark.py`
+(see `scripts/v2/`). Laptop gate: `pytest -m "not spark and not cloud"`.
+
 ## Quick start (laptop)
 
 ```bash
