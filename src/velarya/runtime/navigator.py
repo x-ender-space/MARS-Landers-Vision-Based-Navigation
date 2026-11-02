@@ -39,6 +39,10 @@ class NavigatorConfig:
     gate_altimeter: bool = True
     isolate_sensors: tuple[str, ...] = ("vision",)  # sensors that may be permanently isolated by FDIR
     cov_floor_m: float = 1.0  # never claim better than this 1σ (registration/map error floor)
+    # Vision fixes share a slowly-varying map-tie error (map registration, DTM, camera model); fusing them
+    # as independent shrinks P below that common error (real M2020 replay: σ 1.8 m vs 21 m actual).
+    # Floor the horizontal position σ at the map-tie level — a conservative stand-in for a bias state.
+    map_tie_sigma_m: float = 0.0
 
 
 @dataclass
@@ -146,9 +150,22 @@ class TRNNavigator:
         ok, nis = self._gated("vision", innov, S)
         if ok:
             self.ins.update_position(z, cov)
+            self._floor_horizontal()
         ev = VisionEvent(self.t, ok, "accepted" if ok else "nis_reject", nis, fix, C_prior)
         self.events.append(ev)
         return ev
+
+    def _floor_horizontal(self) -> None:
+        s2 = self.cfg.map_tie_sigma_m**2
+        if s2 <= 0:
+            return
+        P = self.ins.P
+        for i in (0, 1):
+            if P[i, i] < s2:
+                k = np.sqrt(s2 / max(P[i, i], 1e-12))
+                P[i, :] *= k
+                P[:, i] *= k
+        self.ins.P = 0.5 * (P + P.T)
 
     # ---- output ----
     def output(self) -> NavOutput:

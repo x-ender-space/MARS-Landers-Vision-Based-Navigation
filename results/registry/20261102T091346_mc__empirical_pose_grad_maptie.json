@@ -1,0 +1,29 @@
+{
+  "artifacts": {},
+  "config": {
+    "n": 1000
+  },
+  "created": "2026-11-02T09:13:46+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "fuel_p1": 43.63380392773277,
+    "miss_max": 159.6256868424968,
+    "miss_p50": 8.481875662421384,
+    "miss_p90": 16.35840820046562,
+    "miss_p99": 24.29189694546944,
+    "miss_vision_p99": 22.14306772265102,
+    "n": 1000,
+    "nav_err_p50": 8.442454376776524,
+    "nav_err_p99": 23.698358471202614,
+    "nees_h_frac_gt_chi2_99": 0.728,
+    "nees_h_mean": 34.3603796008523,
+    "success_rate": 0.99,
+    "touchdown_v_p99": 1.853665426417288,
+    "vision_accept_rate": 0.7737673099175096,
+    "vision_isolated_rate": 0.067
+  },
+  "name": "mc/empirical_pose_grad_maptie",
+  "notes": ""
+}

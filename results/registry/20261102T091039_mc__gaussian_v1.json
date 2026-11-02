@@ -1,0 +1,29 @@
+{
+  "artifacts": {},
+  "config": {
+    "n": 1000
+  },
+  "created": "2026-11-02T09:10:39+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "fuel_p1": 43.75423079888877,
+    "miss_max": 159.63151368325333,
+    "miss_p50": 0.9006586022970363,
+    "miss_p90": 2.1932084689008615,
+    "miss_p99": 21.55504969681015,
+    "miss_vision_p99": 3.822149710643605,
+    "n": 1000,
+    "nav_err_p50": 0.6551574010826992,
+    "nav_err_p99": 22.41412108901487,
+    "nees_h_frac_gt_chi2_99": 0.024,
+    "nees_h_mean": 2.3807988255875197,
+    "success_rate": 0.99,
+    "touchdown_v_p99": 2.2258135615374957,
+    "vision_accept_rate": 0.9965359347003783,
+    "vision_isolated_rate": 0.0
+  },
+  "name": "mc/gaussian_v1",
+  "notes": ""
+}

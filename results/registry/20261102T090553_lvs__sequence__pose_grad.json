@@ -1,0 +1,33 @@
+{
+  "artifacts": {},
+  "config": {
+    "calib": {
+      "flip": false,
+      "fov_deg": 87.0,
+      "mount_rotvec_deg": [
+        0.08199717563894672,
+        1.3851725056634163,
+        -0.15802254261443277
+      ],
+      "rot90": 3,
+      "score": 0.2968989333952004
+    },
+    "sclk": "decimal",
+    "seeds": 5
+  },
+  "created": "2026-11-02T09:05:53+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 6.377950649109296,
+    "final_sigma_h_m": 10.008051580782134,
+    "terminal_median_m": 6.632508971246124,
+    "terminal_nees_h_mean": 1.5999425492010293,
+    "terminal_p90_m": 21.398508598647258,
+    "vision_accepted": 58.0,
+    "vision_attempts": 73.0
+  },
+  "name": "lvs/sequence/pose_grad",
+  "notes": "INS replay of SPICE truth (IMU+TDS velocity+altimeter modelled) + real LVS frames"
+}

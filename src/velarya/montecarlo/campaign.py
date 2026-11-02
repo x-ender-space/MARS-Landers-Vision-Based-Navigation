@@ -80,9 +80,12 @@ def run_trial(seed: int, vision: VisionErrorModel, disp: Dispersions | None = No
     ins = ErrorStateINS(p=p_t + nav_err0, v=v_t + rng.normal(0, 2, 3), q=q_t.copy(),
                         P=np.diag([80.0**2] * 3 + [3.0**2] * 3 + [0.03**2] * 3 + [0.04**2] * 3 + [1e-3**2] * 3),
                         noise=IMUNoise(an, gn))
+    if hasattr(vision, "new_trial"):
+        vision.new_trial(rng)
     head = _ModelHead(vision, rng)
     nav = TRNNavigator(ins, head, NavigatorConfig(vision_alt_window_m=d.vision_alt, cov_floor_m=0.0, gate_velocity=False,
-                                                     gate_altimeter=False, isolate_sensors=("vision", "marconi")))
+                                                     gate_altimeter=False, isolate_sensors=("vision", "marconi"),
+                                                     map_tie_sigma_m=float(np.sqrt(2) * getattr(vision, "map_tie_sigma_m", 0.0))))
     ap = choose_aimpoint(np.zeros(2), [safe_site], ins.p[:2], tgo=40.0, a_lateral_max=4.0, target_is_safe=target_safe)
     aim = ap.xy
     dt = 0.05

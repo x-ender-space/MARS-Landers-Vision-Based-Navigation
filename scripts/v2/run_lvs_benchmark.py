@@ -158,6 +158,18 @@ def stage_heads(args, mode):
             log(f"[fold {fold}] {name:16s} fix {m['fix_rate']:.2f} med {m.get('median_m', float('nan')):8.1f} "
                 f"p90 {m.get('p90_m', float('nan')):8.1f} <25m {m.get('frac_lt25', float('nan')):.2f} "
                 f"cw {m['confident_wrong_rate']:.2f} NEES {m['nees_h_mean']:.1f}  ({time.time()-t:.0f}s)")
+    # merge with an earlier run (lets a subset of heads be re-run without redoing the others)
+    prev_rows = os.path.join(OUT, "heads_rows.json")
+    if args.merge and os.path.exists(prev_rows):
+        old = json.load(open(prev_rows))
+        old_cal = json.load(open(os.path.join(OUT, "heads_summary.json"))).get("calibs", {})
+        for k, v in old.items():
+            all_rows.setdefault(k, v)
+        for k, v in old_cal.items():
+            if k.startswith("floors_") and isinstance(v, dict):
+                calibs.setdefault(k, {})
+                for hk, hv in v.items():
+                    calibs[k].setdefault(hk, hv)
     summary = {}
     from velarya.bench.runner import FrameResult
 
@@ -187,14 +199,14 @@ def stage_sequence(args, mode, best_head, calib, floors=None):
     for name, head in heads.items():
         rs = []
         for s in range(args.seq_seeds):
-            r = run_sequence(seq, head, c, SequenceConfig(seed=s))
+            r = run_sequence(seq, head, c, SequenceConfig(seed=s, map_tie_sigma_m=args.map_tie))
             rs.append({k: v for k, v in r.items() if k != "track"})
             if s == 0:
                 save(f"sequence_track_{name}.json", r["track"])
         agg = {k: float(np.median([r[k] for r in rs])) for k in rs[0]}
         out[name] = agg
         log(f"[sequence] {name:16s} terminal med {agg['terminal_median_m']:.1f} m  final {agg['final_err_h_m']:.1f} m "
-            f"(σ {agg['final_sigma_h_m']:.1f})  vision {agg['vision_accepted']:.0f}/{agg['vision_attempts']:.0f}")
+            f"(σ {agg['final_sigma_h_m']:.1f}, NEES {agg['terminal_nees_h_mean']:.1f})  vision {agg['vision_accepted']:.0f}/{agg['vision_attempts']:.0f}")
         record_run(RunRecord(f"lvs/sequence/{name}", agg, config={"seeds": args.seq_seeds, "calib": calib, "sclk": mode},
                              notes="INS replay of SPICE truth (IMU+TDS velocity+altimeter modelled) + real LVS frames"))
     save("sequence_summary.json", out)
@@ -236,6 +248,9 @@ def stage_mc(args, best_head):
 
     rows = json.load(open(os.path.join(OUT, "heads_rows.json")))
     models = {"gaussian_v1": GaussianVision(), f"empirical_{best_head}": EmpiricalVision.from_rows(rows[best_head])}
+    tied = EmpiricalVision.from_rows(rows[best_head], name="tied")
+    tied.map_tie_sigma_m = args.map_tie / np.sqrt(2)  # per-axis share of the ~map-tie horizontal error
+    models[f"empirical_{best_head}_maptie"] = tied
     if "nadir_v1" in rows:
         models["empirical_nadir_v1"] = EmpiricalVision.from_rows(rows["nadir_v1"])
     out = {}
@@ -260,6 +275,8 @@ def main():
     ap.add_argument("--seq-seeds", type=int, default=5)
     ap.add_argument("--mc-n", type=int, default=1000)
     ap.add_argument("--sclk", default=None)
+    ap.add_argument("--map-tie", type=float, default=10.0, help="navigator map-tie σ floor (m), from the cal-fold start-at-truth floor")
+    ap.add_argument("--merge", action="store_true", help="merge heads into existing heads_rows.json")
     args = ap.parse_args()
     stages = args.stage.split(",")
     mode = args.sclk

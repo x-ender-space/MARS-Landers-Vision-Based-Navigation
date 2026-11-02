@@ -1,0 +1,35 @@
+{
+ "decimal": {
+  "calib": {
+   "fov_deg": 87.0,
+   "rot90": 3,
+   "flip": false,
+   "mount_rotvec_deg": [
+    0.08199717563894672,
+    1.3851725056634163,
+    -0.15802254261443277
+   ],
+   "score": 0.2968989333952004
+  },
+  "mount_zncc": 0.24683486240109384,
+  "n_frames": 73,
+  "cadence_irregularity_s": 0.34155773444914483
+ },
+ "ticks": {
+  "calib": {
+   "fov_deg": 85.0,
+   "rot90": 3,
+   "flip": false,
+   "mount_rotvec_deg": [
+    0.4393862410194194,
+    1.5428435945483971,
+    -0.1769914464030046
+   ],
+   "score": 0.29254120300196
+  },
+  "mount_zncc": 0.27212391345712456,
+  "n_frames": 73,
+  "cadence_irregularity_s": 0.47626634382865796
+ },
+ "chosen": "decimal"
+}

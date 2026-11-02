@@ -1,0 +1,29 @@
+{
+  "artifacts": {},
+  "config": {
+    "n": 1000
+  },
+  "created": "2026-11-02T08:50:03+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "fuel_p1": 43.345456137946606,
+    "miss_max": 159.63151368325333,
+    "miss_p50": 13.293485178145906,
+    "miss_p90": 29.296071770899854,
+    "miss_p99": 107.57992807848893,
+    "miss_vision_p99": 101.08235806735571,
+    "n": 1000,
+    "nav_err_p50": 13.10701090502447,
+    "nav_err_p99": 107.53370544096323,
+    "nees_h_frac_gt_chi2_99": 0.011,
+    "nees_h_mean": 1.8642342674644568,
+    "success_rate": 0.934,
+    "touchdown_v_p99": 2.4437733879836596,
+    "vision_accept_rate": 1.0,
+    "vision_isolated_rate": 0.0
+  },
+  "name": "mc/empirical_nadir_v1",
+  "notes": ""
+}

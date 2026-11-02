@@ -51,7 +51,7 @@ class FrozenViT:
 
         a = np.nan_to_num(np.asarray(img, np.float32), nan=float(np.nanmean(img)))
         lo, hi = np.percentile(a, [1, 99])
-        a = np.clip((a - lo) / max(hi - lo, 1e-6), 0, 1)
+        a = np.clip((a - lo) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)
         t = torch.from_numpy(a)[None, None]
         t = F.interpolate(t, self.img, mode="bilinear", align_corners=False).repeat(1, 3, 1, 1).to(self.device)
         with torch.no_grad(), torch.autocast(self.device if self.device == "cuda" else "cpu", dtype=torch.bfloat16,

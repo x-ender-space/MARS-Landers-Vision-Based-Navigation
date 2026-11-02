@@ -1,0 +1,17 @@
+{
+  "artifacts": {},
+  "config": {},
+  "created": "2026-11-02T08:13:01+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "chosen": "decimal",
+    "decimal_cadence_irregularity_s": 0.34155773444914483,
+    "decimal_mount_zncc": 0.24683486240109384,
+    "ticks_cadence_irregularity_s": 0.47626634382865796,
+    "ticks_mount_zncc": 0.27212391345712456
+  },
+  "name": "lvs/timing_ab",
+  "notes": "LVS frames are shot at a steady cadence: the correct SCLK reading has regular intervals. Rotation-only ZNCC cannot discriminate (rotation absorbs sub-second position offsets)."
+}

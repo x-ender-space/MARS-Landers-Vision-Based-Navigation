@@ -149,6 +149,7 @@ class SequenceConfig:
     altimeter_sigma: float = 1.0
     altimeter_every: int = 10
     vision_alt_window_m: tuple[float, float] = (60.0, 12000.0)
+    map_tie_sigma_m: float = 0.0
     seed: int = 0
 
 
@@ -174,7 +175,7 @@ def run_sequence(
                   + [0.05**2] * 3 + [1e-4**2] * 3),
         noise=IMUNoise(accel_noise=cfg.accel_noise),
     )
-    nav = TRNNavigator(ins, head, NavigatorConfig(vision_alt_window_m=cfg.vision_alt_window_m))
+    nav = TRNNavigator(ins, head, NavigatorConfig(vision_alt_window_m=cfg.vision_alt_window_m, map_tie_sigma_m=cfg.map_tie_sigma_m))
     ba = np.asarray(cfg.accel_bias)
     cam = seq.camera
     frames = sorted(range(len(seq.frames)), key=lambda i: seq.frames[i].t)
@@ -200,8 +201,10 @@ def run_sequence(
             track.append({"t": float(t[k]), "agl": float(agl), "accepted": ev.accepted, "reason": ev.reason,
                           "fix_err_h": ev_err, "nav_err_h": float(np.linalg.norm(ins.p[:2] - P[k, :2]))})
         if k % 10 == 0:
-            track.append({"t": float(t[k]), "agl": float(agl), "nav_err_h": float(np.linalg.norm(ins.p[:2] - P[k, :2])),
-                          "sigma_h": float(np.sqrt(max(ins.P[0, 0], ins.P[1, 1])))})
+            e = ins.p[:2] - P[k, :2]
+            track.append({"t": float(t[k]), "agl": float(agl), "nav_err_h": float(np.linalg.norm(e)),
+                          "sigma_h": float(np.sqrt(max(ins.P[0, 0], ins.P[1, 1]))),
+                          "nees_h": float(e @ np.linalg.solve(ins.P[:2, :2], e))})
     navs = [r for r in track if "sigma_h" in r]
     term = [r["nav_err_h"] for r in navs if r["agl"] < 2000]
     vis = [r for r in track if "accepted" in r]
@@ -213,5 +216,6 @@ def run_sequence(
         "terminal_p90_m": float(np.percentile(term, 90)) if term else float("nan"),
         "final_err_h_m": final.get("nav_err_h", float("nan")),
         "final_sigma_h_m": final.get("sigma_h", float("nan")),
+        "terminal_nees_h_mean": float(np.mean([r["nees_h"] for r in navs if r["agl"] < 2000])) if term else float("nan"),
         "track": track,
     }

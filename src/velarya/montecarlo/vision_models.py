@@ -46,7 +46,14 @@ class EmpiricalVision:
     sigma_h: np.ndarray
     band_m: float = 400.0  # resample rows within ±band of the queried altitude (widened if sparse)
     name: str = "empirical"
-    _rng_dir: np.ndarray = field(default_factory=lambda: np.zeros(0), repr=False)
+    # Real fixes share a slowly varying map-tie error; resampling rows independently would let many
+    # fixes average it away. ``map_tie_sigma_m`` splits each error into a per-trial common bias (drawn
+    # at ``new_trial``) plus the remaining independent part, keeping the per-fix error magnitude.
+    map_tie_sigma_m: float = 0.0
+    _bias: np.ndarray = field(default_factory=lambda: np.zeros(2), repr=False)
+
+    def new_trial(self, rng: np.random.Generator) -> None:
+        self._bias = rng.normal(0, self.map_tie_sigma_m, 2) if self.map_tie_sigma_m > 0 else np.zeros(2)
 
     @classmethod
     def from_rows(cls, rows: list[dict], name: str = "empirical") -> EmpiricalVision:
@@ -70,4 +77,10 @@ class EmpiricalVision:
         if not self.fixed[i] or not np.isfinite(self.err_h[i]):
             return VisionSample(False, np.zeros(2), np.inf)
         th = rng.uniform(0, 2 * np.pi)
-        return VisionSample(True, self.err_h[i] * np.array([np.cos(th), np.sin(th)]), float(self.sigma_h[i]))
+        e = float(self.err_h[i])
+        if self.map_tie_sigma_m > 0:  # keep E|err|² ≈ row error²: independent part shrinks by the bias share
+            e_ind = np.sqrt(max(e**2 - 2 * self.map_tie_sigma_m**2, 0.0))
+            err = self._bias + e_ind * np.array([np.cos(th), np.sin(th)])
+        else:
+            err = e * np.array([np.cos(th), np.sin(th)])
+        return VisionSample(True, err, float(self.sigma_h[i]))

@@ -18,7 +18,7 @@ def _to_unit(img: np.ndarray, valid: np.ndarray | None = None) -> np.ndarray:
     if not m.any():
         return np.zeros_like(a)
     lo, hi = np.percentile(a[m], [1, 99])
-    out = np.clip((a - lo) / max(hi - lo, 1e-6), 0, 1)
+    out = np.clip((a - lo) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)
     out[~m] = 0.0
     return out
 
@@ -68,7 +68,7 @@ class _TorchMatcher:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
     def _t(self, img):
-        return self.torch.from_numpy(img)[None, None].to(self.device)
+        return self.torch.from_numpy(np.ascontiguousarray(img, dtype=np.float32))[None, None].to(self.device)
 
 
 class LoFTRMatcher(_TorchMatcher):
@@ -144,6 +144,9 @@ class RoMaMatcher(_TorchMatcher):
         from romatch import roma_outdoor
 
         self.model = roma_outdoor(device=self.device)
+        for mod in self.model.modules():  # use romatch's native-torch local correlation (no CUDA ext build)
+            if hasattr(mod, "use_custom_corr"):
+                mod.use_custom_corr = False
         self.n = n_samples
 
     def match(self, live, ref, ref_valid=None) -> Matches:
