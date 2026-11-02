@@ -49,8 +49,11 @@ class CameraCalibration:
     score: float = float("nan")
     log: list[dict] = field(default_factory=list)
     aspect: float = 1.0  # height/width of the ORIENTED image
+    fixed: PinholeCamera | None = None  # known camera model (e.g. PDS CAHV) — overrides fov/aspect
 
     def camera(self, width: int, height: int | None = None) -> PinholeCamera:
+        if self.fixed is not None:
+            return self.fixed.scaled(width / self.fixed.width)
         return PinholeCamera.from_fov(self.fov_deg, width, height or int(round(width * self.aspect)))
 
     def image(self, img: np.ndarray, cam: PinholeCamera) -> np.ndarray:
@@ -60,7 +63,9 @@ class CameraCalibration:
         return R_nav @ self.R_mount
 
     def to_dict(self) -> dict:
-        return {"fov_deg": self.fov_deg, "rot90": self.rot90, "flip": self.flip, "aspect": self.aspect,
+        fx = None if self.fixed is None else [self.fixed.fx, self.fixed.fy, self.fixed.cx, self.fixed.cy,
+                                               self.fixed.width, self.fixed.height]
+        return {"fov_deg": self.fov_deg, "rot90": self.rot90, "flip": self.flip, "aspect": self.aspect, "fixed": fx,
                 "mount_rotvec_deg": np.degrees(log_so3(self.R_mount)).tolist(), "score": self.score}
 
 

@@ -1,0 +1,42 @@
+{
+  "artifacts": {},
+  "config": {
+    "bands": [
+      [
+        1000,
+        1800
+      ],
+      [
+        1800,
+        3000
+      ],
+      [
+        3000,
+        4500
+      ],
+      [
+        4500,
+        7000
+      ]
+    ],
+    "n_px": 128,
+    "seeds": 2
+  },
+  "created": "2026-11-02T13:36:18+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "coarse_median_m": 162.33624923053225,
+    "coarse_within_half_footprint": 0.6590909090909091,
+    "confident_wrong": 0.375,
+    "final_lt50": 0.42045454545454547,
+    "final_median_m": 48.879171894841825,
+    "fix_rate": 0.8295454545454546,
+    "gflop_per_query": 1.8312095575640235,
+    "n": 88,
+    "time_s_median": 0.1669003963470459
+  },
+  "name": "lvs/acquisition/corr@3000",
+  "notes": ""
+}

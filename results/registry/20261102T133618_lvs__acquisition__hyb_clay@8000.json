@@ -1,0 +1,42 @@
+{
+  "artifacts": {},
+  "config": {
+    "bands": [
+      [
+        1000,
+        1800
+      ],
+      [
+        1800,
+        3000
+      ],
+      [
+        3000,
+        4500
+      ],
+      [
+        4500,
+        7000
+      ]
+    ],
+    "n_px": 128,
+    "seeds": 2
+  },
+  "created": "2026-11-02T13:36:18+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "coarse_median_m": 181.38977421673957,
+    "coarse_within_half_footprint": 0.7727272727272727,
+    "confident_wrong": 0.3068181818181818,
+    "final_lt50": 0.36363636363636365,
+    "final_median_m": 52.62213780628234,
+    "fix_rate": 0.8068181818181818,
+    "gflop_per_query": 1017.4112058153493,
+    "n": 88,
+    "time_s_median": 0.022170066833496094
+  },
+  "name": "lvs/acquisition/hyb_clay@8000",
+  "notes": ""
+}

@@ -39,6 +39,18 @@ def log(m):
 
 
 def calibrate(seq, idx, fovs):
+    native = seq.meta.get("native_camera")
+    if native is not None:  # exact camera model from the product label: only the residual mount is fitted
+        from velarya.bench.calibrate import CameraCalibration
+
+        c = CameraCalibration(float(np.degrees(2 * np.arctan(native.width / 2 / native.fx))), 0, False,
+                              aspect=native.height / native.width, fixed=native)
+        seq.camera = c.camera(W)
+        sel = [i for i in idx if 150 < seq.frames[i].agl < 7000]
+        R_m, z, n = estimate_mount(seq, sel, seq.camera, 0, False, c.R_mount, iters=2)
+        c.R_mount = R_m
+        c.log.append({"stage": "mount_fullres", "n": n, "zncc": z})
+        return c
     c = calibrate_camera(seq, idx, width=W_CAL, fov_grid=fovs, max_frames=14)
     c = refine_fov(seq, idx, c, W)
     seq.camera = c.camera(W)
@@ -80,7 +92,7 @@ def stage_diag(site, seq, fovs):
 def stage_heads(site, args, fovs):
     rows, calibs = {}, {}
     for fold in (0, 1):
-        seq = load_site_sequence(site, width=W, stride=args.stride, att_latency_s=args.att_latency)
+        seq = load_site_sequence(site, width=W, stride=args.stride, att_latency_s=args.att_latency, time_offset_s=args.time_offset)
         cal, test = seq.split(fold)
         c = calibrate(seq, cal, fovs)
         calibs[fold] = c.to_dict()
@@ -120,7 +132,7 @@ def stage_heads(site, args, fovs):
 def stage_sequence(site, args, fovs, calibs):
     from run_lvs_benchmark import calib_from_dict
 
-    seq = load_site_sequence(site, width=W, stride=args.stride, att_latency_s=args.att_latency)
+    seq = load_site_sequence(site, width=W, stride=args.stride, att_latency_s=args.att_latency, time_offset_s=args.time_offset)
     c = calib_from_dict(calibs[0] if 0 in calibs else calibs["0"])
     seq.camera = c.camera(W)
     out = {}
@@ -153,12 +165,13 @@ def main():
     ap.add_argument("--map-tie", type=float, default=10.0)
     ap.add_argument("--att-latency", type=float, default=0.0, help="camera-clock latency (s), fit by diag_latency.py on the cal fold")
     ap.add_argument("--seq-head", default="pose_lcn")
+    ap.add_argument("--time-offset", type=float, default=0.0, help="image-time vs SPICE offset (s), from diag_time_offset_site.py")
     ap.add_argument("--sigma-rot", type=float, default=0.3, help="attitude prior 1σ (deg)")
     args = ap.parse_args()
-    fovs = {"m2020_rdcam": (25, 30, 35, 40, 45, 50, 60, 70), "msl_mardi": (55, 60, 65, 70, 75)}[args.site]
+    fovs = {"m2020_rdcam": (25, 30, 35, 40, 45, 50, 60, 70), "msl_mardi": (74, 76, 78, 80, 82)}[args.site]
     st = args.stage.split(",")
     if "diag" in st:
-        stage_diag(args.site, load_site_sequence(args.site, width=W, stride=args.stride, att_latency_s=args.att_latency), fovs)
+        stage_diag(args.site, load_site_sequence(args.site, width=W, stride=args.stride, att_latency_s=args.att_latency, time_offset_s=args.time_offset), fovs)
     calibs = None
     if "heads" in st:
         _, calibs = stage_heads(args.site, args, fovs)

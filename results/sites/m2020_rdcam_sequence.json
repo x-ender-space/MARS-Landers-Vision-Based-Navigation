@@ -1,0 +1,20 @@
+{
+ "match_sift": {
+  "vision_attempts": 163.0,
+  "vision_accepted": 134.0,
+  "terminal_median_m": 4.912971569392129,
+  "terminal_p90_m": 30.42914154595223,
+  "final_err_h_m": 4.9267504181813,
+  "final_sigma_h_m": 10.00809290767177,
+  "terminal_nees_h_mean": 2.8085371170930538
+ },
+ "none": {
+  "vision_attempts": 0.0,
+  "vision_accepted": 0.0,
+  "terminal_median_m": 136.5393499452327,
+  "terminal_p90_m": 164.6659690540354,
+  "final_err_h_m": 116.76870795056871,
+  "final_sigma_h_m": 174.7448730734615,
+  "terminal_nees_h_mean": 0.6368085137273136
+ }
+}

@@ -1,0 +1,22 @@
+{
+  "artifacts": {},
+  "config": {
+    "map_tie": 10.0,
+    "seeds": 3
+  },
+  "created": "2026-11-02T16:49:24+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 4.096855271526568,
+    "final_sigma_h_m": 10.01054692257601,
+    "terminal_median_m": 4.073670429134522,
+    "terminal_nees_h_mean": 0.23948635003506588,
+    "terminal_p90_m": 7.00893679988016,
+    "vision_accepted": 154.0,
+    "vision_attempts": 171.0
+  },
+  "name": "msl_mardi/sequence/match_loftr",
+  "notes": ""
+}

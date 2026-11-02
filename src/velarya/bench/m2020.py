@@ -131,11 +131,16 @@ def _read_raster_enu(path: str, site: _Site, half_m: float, gsd: float, h_site: 
         y0, y1 = max(y0, b.bottom), min(y1, b.top)
         win = from_bounds(x0, y0, x1, y1, ds.transform)
         src_res = abs(ds.transform.a)
-        dec = max(1, int(gsd / src_res / 1.5))  # read at ~1.5 samples per output pixel, area-averaged
+        # remote (/vsicurl) mosaics: decimate by the full factor so GDAL serves the read from the matching
+        # internal overview instead of fetching native tiles; local files keep ~1.5 samples per output pixel
+        dec = max(1, int(gsd / src_res / (1.0 if str(path).startswith("/vsicurl/") else 1.5)))
         h = max(1, int(round(win.height / dec)))
         w = max(1, int(round(win.width / dec)))
-        arr = ds.read(1, window=win, out_shape=(h, w), resampling=Resampling.average, masked=True)
-        arr = np.ma.filled(arr.astype(np.float32), np.nan)
+        if str(path).startswith("/vsicurl/"):
+            arr = _read_blocks(ds, win, h, w)
+        else:
+            arr = ds.read(1, window=win, out_shape=(h, w), resampling=Resampling.average, masked=True)
+            arr = np.ma.filled(arr.astype(np.float32), np.nan)
         if ds.nodata is not None:
             arr[arr == np.float32(ds.nodata)] = np.nan
         if kind == "dtm":
@@ -157,6 +162,31 @@ def _read_raster_enu(path: str, site: _Site, half_m: float, gsd: float, h_site: 
     cache.mkdir(parents=True, exist_ok=True)
     np.save(key, out.astype(np.float32))
     return out.astype(np.float32)
+
+
+def _read_blocks(ds, win, h: int, w: int, block: int = 1024, retries: int = 6) -> np.ndarray:
+    """Remote raster read in output blocks with per-block retries (S3 range requests fail transiently)."""
+    import time as _t
+
+    from rasterio.enums import Resampling
+    from rasterio.windows import Window
+
+    out = np.full((h, w), np.nan, np.float32)
+    sx, sy = win.width / w, win.height / h
+    for r0 in range(0, h, block):
+        for c0 in range(0, w, block):
+            bh, bw = min(block, h - r0), min(block, w - c0)
+            sub = Window(win.col_off + c0 * sx, win.row_off + r0 * sy, bw * sx, bh * sy)
+            for k in range(retries):
+                try:
+                    a = ds.read(1, window=sub, out_shape=(bh, bw), resampling=Resampling.average, masked=True)
+                    out[r0:r0 + bh, c0:c0 + bw] = np.ma.filled(a.astype(np.float32), np.nan)
+                    break
+                except Exception:  # noqa: BLE001 - transient HTTP failure: back off and retry
+                    if k == retries - 1:
+                        raise
+                    _t.sleep(2.0 * (k + 1))
+    return out
 
 
 def build_terrain(paths: M2020Paths, site: _Site,

@@ -49,7 +49,13 @@ def save(name, obj):
 
 
 def calib_from_dict(d):
+    from velarya.geometry.camera import PinholeCamera
     from velarya.geometry.se3 import exp_so3
+
+    if d.get("fixed"):
+        fx, fy, cx, cy, w, h = d["fixed"]
+        return CameraCalibration(d["fov_deg"], d["rot90"], d["flip"], exp_so3(np.radians(d["mount_rotvec_deg"])),
+                                 d["score"], aspect=d.get("aspect", 1.0), fixed=PinholeCamera(fx, fy, cx, cy, int(w), int(h)))
 
     return CameraCalibration(d["fov_deg"], d["rot90"], d["flip"], exp_so3(np.radians(d["mount_rotvec_deg"])), d["score"],
                              aspect=d.get("aspect", 1.0))

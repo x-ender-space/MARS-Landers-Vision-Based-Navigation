@@ -43,6 +43,7 @@ class EdlSite:
     fov_deg: float
     frames: list[tuple[float, str]] = field(default_factory=list)  # (ET, image path)
     min_agl: float = 50.0
+    cam_model: dict | None = None  # exact intrinsics + R_cam_in_(att_frame) from the product label (CAHV)
     terrain_levels: tuple = ((600, 0.25), (2500, 0.5), (11000, 2.0), (11000, 8.0))
 
 
@@ -70,7 +71,7 @@ def m2020_rdcam_site(stride: int = 1) -> EdlSite:
                    p.cache, 60.0, frames)
 
 
-def msl_mardi_site(stride: int = 1) -> EdlSite:
+def msl_mardi_site(stride: int = 1, product: str = "drcl") -> EdlSite:
     sp = _sp()
     d = f"{DATA}/msl_spice"
     kern = ["/mnt/mars-trn/spice/naif0012.tls", "/mnt/mars-trn/spice/pck00010.tpc", "/mnt/mars-trn/spice/de438s.bsp",
@@ -90,16 +91,32 @@ def msl_mardi_site(stride: int = 1) -> EdlSite:
             t_of[allf[i]["product"]] = et0 + (j + 0.5) / len(idx)  # stamp truncates to the second
     sel = json.load(open(f"{DATA}/msl_mardi/selected.json"))[::stride]
     frames = []
+    cam_model = None
+    sub = "msl_mardi_drcl" if product == "drcl" else "msl_mardi"
     for m in sel:
-        f = f"{DATA}/msl_mardi/" + os.path.basename(m["drcx_img"])
+        f = f"{DATA}/{sub}/" + os.path.basename(m[f"{product}_img"])
         if os.path.exists(f) and m["product"] in t_of:
             frames.append((t_of[m["product"]], f))
-    return EdlSite("msl_mardi_gale", kern, "-76", "MSL_MARDI", "2012-08-06T05:17:57",  # TDB 05:19:04.2 < SPK end 05:19:05.27
+            if cam_model is None and product == "drcl":
+                from velarya.bench.pds_io import read_cahv
+
+                cam_model = read_cahv(Path(f).with_suffix(".LBL").read_text(errors="replace"))
+    # DRCL = geometrically linearised (distortion removed) to a CAHV pinhole. Its label model is expressed
+    # in ROVER_NAV_FRAME with the axis along -Z, i.e. a sign convention that differs from SPICE MSL_ROVER
+    # (+Z down, MARDI looks down), so by default attitude comes from SPICE's MSL_MARDI frame and the
+    # orientation/FOV go through the normal calibration (the CAHV FOV, ~78° over 2108 px, seeds the grid).
+    use_cahv = os.environ.get("VELARYA_MARDI_CAHV") == "1"
+    if not use_cahv:
+        cam_model = None
+    return EdlSite("msl_mardi_gale", kern, "-76", "MSL_ROVER" if cam_model else "MSL_MARDI", "2012-08-06T05:17:57",  # TDB 05:19:04.2 < SPK end 05:19:05.27
                    "/vsicurl/" + GALE_BASE + "MSL_Gale_DEM_Mosaic_1m_v3.tif"
                    if not os.path.exists(f"{DATA}/gale/MSL_Gale_DEM_Mosaic_1m_v3.tif")
                    else f"{DATA}/gale/MSL_Gale_DEM_Mosaic_1m_v3.tif",
                    "/vsicurl/" + GALE_BASE + "MSL_Gale_Orthophoto_Mosaic_25cm_v3.tif",
-                   "/mnt/mars-trn/v2/cache_gale", 64.3, frames)
+                   "/mnt/mars-trn/v2/cache_gale", 78.0, frames,
+                   # mid level at 1 m: served by the mosaic's internal overview (the 0.5 m level would need the
+                   # native 25 cm tiles over HTTP — ~16x the data)
+                   terrain_levels=((600, 0.25), (2500, 1.0), (11000, 2.0), (11000, 8.0)), cam_model=cam_model)
 
 
 SITES = {"m2020_rdcam": m2020_rdcam_site, "msl_mardi": msl_mardi_site}
@@ -122,7 +139,7 @@ def _paths(s: EdlSite) -> M2020Paths:
 
 
 def load_site_sequence(name: str, *, width: int = 512, stride: int = 1, dt_truth: float = 0.1,
-                       att_latency_s: float = 0.0) -> BenchSequence:
+                       att_latency_s: float = 0.0, time_offset_s: float = 0.0) -> BenchSequence:
     """``att_latency_s``: camera-clock latency (attitude sampled at et+latency), fitted on a calibration fold."""
     s = SITES[name](stride)
     sp = _sp()
@@ -142,6 +159,7 @@ def load_site_sequence(name: str, *, width: int = 512, stride: int = 1, dt_truth
     frames = []
     aspect = None
     for et, f in sorted(s.frames):
+        et = et + time_offset_s  # image-time vs SPICE-time offset (fitted on a calibration fold)
         if not (W0 <= et <= W1):
             continue
         img, _ = read_pds_image(f)
@@ -151,13 +169,22 @@ def load_site_sequence(name: str, *, width: int = 512, stride: int = 1, dt_truth
         x, _ = sp.spkezr(s.body, et, "IAU_MARS", "NONE", "MARS")
         C = site.to_enu(np.array(x[:3]) * 1000.0)
         R_wc = site.B @ np.asarray(sp.pxform("IAU_MARS", s.att_frame, et + att_latency_s)).T
+        if s.cam_model is not None:
+            R_wc = R_wc @ s.cam_model["R_cam_in_ref"]
         gz = float(terrain.height(np.array(C[0]), np.array(C[1])))
         if C[2] - gz < s.min_agl:
             continue
         frames.append(BenchFrame(t=float(et - W0), image=img, C_true=C, R_wc_true=R_wc, R_wc_nav=R_wc, ground_z=gz,
                                  meta={"file": os.path.basename(f), "et": float(et)}))
     h = int(round(width * (aspect or 1.0)))
-    return BenchSequence(s.name, frames, terrain, PinholeCamera.from_fov(s.fov_deg, width, h), is_real=True,
+    cam = PinholeCamera.from_fov(s.fov_deg, width, h)
+    native = None
+    if s.cam_model is not None and frames:
+        H0, W0_ = frames[0].image.shape
+        cm = s.cam_model
+        native = PinholeCamera(cm["fx"], cm["fy"], cm["cx"], cm["cy"], W0_, H0)
+        cam = native.scaled(width / W0_)
+    return BenchSequence(s.name, frames, terrain, cam, is_real=True,
                          t_truth=ets - W0, P_truth=P, V_truth=V,
                          meta={"site_lon_deg": float(np.degrees(site.lon0) % 360), "site_lat_deg": float(np.degrees(site.lat0)),
-                               "n_frames": len(frames), "aspect": aspect})
+                               "n_frames": len(frames), "aspect": aspect, "native_camera": native})

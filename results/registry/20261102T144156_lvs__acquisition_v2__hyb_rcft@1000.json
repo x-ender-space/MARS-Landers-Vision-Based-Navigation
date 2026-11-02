@@ -1,0 +1,42 @@
+{
+  "artifacts": {},
+  "config": {
+    "bands": [
+      [
+        1000,
+        1800
+      ],
+      [
+        1800,
+        3000
+      ],
+      [
+        3000,
+        4500
+      ],
+      [
+        4500,
+        7000
+      ]
+    ],
+    "n_px": 128,
+    "seeds": 2
+  },
+  "created": "2026-11-02T14:41:56+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "coarse_median_m": 54.07643335785134,
+    "coarse_within_half_footprint": 0.9772727272727273,
+    "confident_wrong": 0.18181818181818182,
+    "final_lt50": 0.6022727272727273,
+    "final_median_m": 25.578824204296225,
+    "fix_rate": 0.8181818181818182,
+    "gflop_per_query": 1017.373262534523,
+    "n": 88,
+    "time_s_median": 0.01827263832092285
+  },
+  "name": "lvs/acquisition_v2/hyb_rcft@1000",
+  "notes": ""
+}

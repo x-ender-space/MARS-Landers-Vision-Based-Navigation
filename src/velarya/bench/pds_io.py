@@ -41,6 +41,13 @@ def _parse_vicar(head: bytes) -> dict:
     return {m.group(1): m.group(2).strip("'") for m in re.finditer(r"(\w+)=('[^']*'|\S+)", s)}
 
 
+def _pointer_record(ptr: str) -> tuple[int, bool]:
+    """``^IMAGE`` → (start, is_bytes). Ignores digits inside a quoted file name; no number => record 1."""
+    rest = re.sub(r'"[^"]*"', "", ptr)
+    nums = re.findall(r"\d+", rest)
+    return (int(nums[-1]) if nums else 1), ("<BYTES>" in rest.upper())
+
+
 def read_pds_image(path: str | Path, label_path: str | Path | None = None) -> tuple[np.ndarray, dict]:
     path = Path(path)
     raw = path.read_bytes()
@@ -48,9 +55,8 @@ def read_pds_image(path: str | Path, label_path: str | Path | None = None) -> tu
     if head.lstrip().startswith(("PDS_VERSION_ID", "ODL_VERSION_ID")) or "RECORD_BYTES" in head[:4096]:
         lab = _parse_odl(head)
         rb = int(lab["RECORD_BYTES"])
-        ptr = lab.get("^IMAGE", "1")
-        rec = int(re.findall(r"\d+", ptr)[-1])
-        offset = (rec - 1) * rb
+        rec, is_b = _pointer_record(lab.get("^IMAGE", "1"))
+        offset = rec - 1 if is_b else (rec - 1) * rb
     elif head.startswith("LBLSIZE"):
         v = _parse_vicar(raw[:4096])
         lab = {"IMAGE.LINES": v["NL"], "IMAGE.LINE_SAMPLES": v["NS"], "IMAGE.BANDS": v.get("NB", "1"),
@@ -62,8 +68,8 @@ def read_pds_image(path: str | Path, label_path: str | Path | None = None) -> tu
             label_path = path.with_suffix(".LBL")
         lab = _parse_odl(Path(label_path).read_text(errors="replace"))
         rb = int(lab.get("RECORD_BYTES", "1"))
-        rec = int(re.findall(r"\d+", lab.get("^IMAGE", "1"))[-1])
-        offset = (rec - 1) * rb if "BYTES" not in lab.get("^IMAGE", "") else rec - 1
+        rec, is_b = _pointer_record(lab.get("^IMAGE", "1"))
+        offset = rec - 1 if is_b else (rec - 1) * rb
     nl = int(lab["IMAGE.LINES"])
     ns = int(lab["IMAGE.LINE_SAMPLES"])
     nb = int(lab.get("IMAGE.BANDS", "1"))
@@ -79,3 +85,34 @@ def read_pds_image(path: str | Path, label_path: str | Path | None = None) -> tu
     else:
         cube = data.reshape(nb, nl, ns)
     return cube.astype(np.float32).mean(0) / 255.0, lab
+
+
+def read_cahv(label_text: str, reference: str = "ROVER_NAV_FRAME") -> dict | None:
+    """First CAHV camera model in a PDS3 label whose reference frame is ``reference``.
+
+    Returns intrinsics (fx, fy, cx, cy; 0-based pixel centres) and R_cam_in_ref (columns = camera
+    x/right, y/down, z/boresight expressed in the reference frame), from C,A,H,V.
+    """
+    blocks = re.split(r"GROUP\s*=\s*", label_text)
+    for b in blocks:
+        if "MODEL_TYPE" not in b or "CAHV" not in b:
+            continue
+        ref = re.search(r"REFERENCE_COORD_SYSTEM_NAME\s*=\s*(\w+)", b)
+        if ref is None or ref.group(1) != reference:
+            continue
+        comps = {}
+        for k in (1, 2, 3, 4):
+            m = re.search(rf"MODEL_COMPONENT_{k}\s*=\s*\(([^)]*)\)", b, re.S)
+            if m is None:
+                break
+            comps[k] = np.array([float(x) for x in m.group(1).replace("\n", " ").split(",")])
+        if len(comps) < 4:
+            continue
+        C, A, H, V = comps[1], comps[2], comps[3], comps[4]
+        A = A / np.linalg.norm(A)
+        hc, vc = float(A @ H), float(A @ V)
+        Hp, Vp = H - hc * A, V - vc * A
+        hs, vs = float(np.linalg.norm(Hp)), float(np.linalg.norm(Vp))
+        R = np.stack([Hp / hs, Vp / vs, A], axis=1)
+        return {"fx": hs, "fy": vs, "cx": hc, "cy": vc, "R_cam_in_ref": R, "C": C}
+    return None

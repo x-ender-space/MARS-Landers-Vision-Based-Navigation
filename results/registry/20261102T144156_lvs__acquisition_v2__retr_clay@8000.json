@@ -1,0 +1,42 @@
+{
+  "artifacts": {},
+  "config": {
+    "bands": [
+      [
+        1000,
+        1800
+      ],
+      [
+        1800,
+        3000
+      ],
+      [
+        3000,
+        4500
+      ],
+      [
+        4500,
+        7000
+      ]
+    ],
+    "n_px": 128,
+    "seeds": 2
+  },
+  "created": "2026-11-02T14:41:56+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "coarse_median_m": 487.5680732569025,
+    "coarse_within_half_footprint": 0.6590909090909091,
+    "confident_wrong": 0.20454545454545456,
+    "final_lt50": 0.6136363636363636,
+    "final_median_m": 25.359032459822426,
+    "fix_rate": 0.8295454545454546,
+    "gflop_per_query": 1017.108578304,
+    "n": 88,
+    "time_s_median": 0.0002675056457519531
+  },
+  "name": "lvs/acquisition_v2/retr_clay@8000",
+  "notes": ""
+}

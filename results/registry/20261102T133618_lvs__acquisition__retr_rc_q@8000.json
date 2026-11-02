@@ -1,0 +1,42 @@
+{
+  "artifacts": {},
+  "config": {
+    "bands": [
+      [
+        1000,
+        1800
+      ],
+      [
+        1800,
+        3000
+      ],
+      [
+        3000,
+        4500
+      ],
+      [
+        4500,
+        7000
+      ]
+    ],
+    "n_px": 128,
+    "seeds": 2
+  },
+  "created": "2026-11-02T13:36:18+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "coarse_median_m": 455.48210813511105,
+    "coarse_within_half_footprint": 0.6363636363636364,
+    "confident_wrong": 0.4090909090909091,
+    "final_lt50": 0.36363636363636365,
+    "final_median_m": 77.96666225223031,
+    "fix_rate": 0.8068181818181818,
+    "gflop_per_query": 1017.108578304,
+    "n": 88,
+    "time_s_median": 0.0012307167053222656
+  },
+  "name": "lvs/acquisition/retr_rc_q@8000",
+  "notes": ""
+}

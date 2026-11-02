@@ -1,0 +1,22 @@
+{
+  "artifacts": {},
+  "config": {
+    "map_tie": 10.0,
+    "seeds": 3
+  },
+  "created": "2026-11-02T13:51:46+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 116.76870795056871,
+    "final_sigma_h_m": 174.7448730734615,
+    "terminal_median_m": 136.5393499452327,
+    "terminal_nees_h_mean": 0.6368085137273136,
+    "terminal_p90_m": 164.6659690540354,
+    "vision_accepted": 0.0,
+    "vision_attempts": 0.0
+  },
+  "name": "m2020_rdcam/sequence/none",
+  "notes": ""
+}
