@@ -136,4 +136,16 @@ for k, l in (("no_search", "none"), ("search_zncc", "appearance search"), ("sear
     b.append(f"{l} & {f(m.get('median_m'))} & {pct(m.get('frac_lt50'))} & {pct(m['confident_wrong_rate'])}\\\\")
 b += ["\\bottomrule", "\\end{tabular}"]
 write("tab_wide", "\n".join(b))
+# ---- FM v3 phase 1 (site hold-out)
+rows = [("Dense matcher v3 (phase 1)", "Jezero (LCAM+Down-Look)", "Gale (MARDI)", "fm3/jz2gale/msl_mardi"),
+        ("Dense matcher v3 (phase 1)", "Gale (MARDI)", "Jezero (LCAM)", "fm3/gale2jz/lvs"),
+        ("LoFTR, coarse fine-tuned", "Jezero (LCAM+Down-Look)", "Gale (MARDI)", "fm3/loftr_jz2gale/msl_mardi")]
+b = ["\\begin{tabular}{lllrrrrr}", "\\toprule",
+     "Model & trained on & tested on & fix & median & $<$25\\,m & INS terminal & NEES\\\\", "\\midrule"]
+for lab, tr, te, k in rows:
+    m, q = M(k + "/single_frame"), M(k + "/sequence")
+    b.append(f"{lab} & {tr} & {te} & {pct(m['fix_rate'])} & {f(m.get('median_m'))} & {pct(m.get('frac_lt25'))} & "
+             f"{f(q['terminal_median_m'])} & {f(q['terminal_nees_h_mean'])}\\\\")
+b += ["\\bottomrule", "\\end{tabular}"]
+write("tab_fm3", "\n".join(b))
 json.dump({k: latest[k]["created"] for k in sorted(latest)}, open(os.path.join(OUT, "provenance.json"), "w"), indent=1)

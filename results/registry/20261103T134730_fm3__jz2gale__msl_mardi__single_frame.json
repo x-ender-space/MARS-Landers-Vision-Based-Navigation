@@ -1,0 +1,67 @@
+{
+  "artifacts": {},
+  "config": {
+    "ckpt": "/mnt/mars-trn/v2/fm3/fm3_jz2gale.pt",
+    "floors": {
+      "0": [
+        0.0,
+        0.0
+      ],
+      "1": [
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "created": "2026-11-03T13:47:30+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "by_altitude": {
+      "1500-4000m": {
+        "fix_rate": 0.0,
+        "n": 82,
+        "n_fix": 0
+      },
+      "4000-15000m": {
+        "fix_rate": 0.016853932584269662,
+        "frac_lt10": 0.0,
+        "frac_lt25": 0.0,
+        "frac_lt50": 0.0,
+        "median_m": 136.88778163317008,
+        "n": 178,
+        "n_fix": 3,
+        "p90_m": 190.2589411442397,
+        "p95_m": 196.93033608312342
+      },
+      "500-1500m": {
+        "fix_rate": 0.0,
+        "n": 42,
+        "n_fix": 0
+      },
+      "60-500m": {
+        "fix_rate": 0.0,
+        "n": 36,
+        "n_fix": 0
+      }
+    },
+    "confident_wrong_rate": 1.0,
+    "error_rate": 0.0,
+    "fix_rate": 0.008771929824561403,
+    "frac_lt10": 0.0,
+    "frac_lt25": 0.0,
+    "frac_lt50": 0.0,
+    "median_m": 136.88778163317008,
+    "n_fix": 3,
+    "n_trials": 342,
+    "nees_h_mean": 114.89840100959991,
+    "nees_h_median": 148.9419955910486,
+    "nees_ideal": 2.0,
+    "p90_m": 190.2589411442397,
+    "p95_m": 196.93033608312342,
+    "prior_median_m": 177.41239694431692
+  },
+  "name": "fm3/jz2gale/msl_mardi/single_frame",
+  "notes": ""
+}

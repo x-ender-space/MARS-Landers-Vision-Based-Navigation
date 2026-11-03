@@ -683,6 +683,32 @@ $\lVert\hat u-u^\star\rVert^2/\sigma^2+\log\sigma^2$ that calibrates per-match u
 hold-out: train on Jezero (LCAM and Down-Look) and test on Gale (MARDI), and the reverse. A component is adopted only
 if it beats the best existing head on the held-out site, in metres, in replay, and in NEES.
 
+\paragraph{First results.} We built about 2\,750 real training pairs: 228 from LCAM, 1\,084 from the Down-Look camera
+at 3\,fps and 1\,440 from all 612 MARDI frames, about $10^3$ correspondences each. On these we trained the phase-1
+model: frozen Mars-FM tokens and $1.1\times10^6$ trainable parameters in the coarse and fine heads. We also fine-tuned
+the coarse transformer of a pretrained LoFTR on the same pairs (Table~\ref{tab:fm3}).
+\begin{itemize}
+\item \textbf{Gale to Jezero.} Trained only on Gale and tested on Jezero LCAM, the dense matcher fixes 83\,\% of
+frames (35\,m median). In replay it ends at 4.6\,m with NEES 1.2. That is at least as good as the best LCAM-specific
+head (6.6\,m) and within the benchmark's resolution of it, using data from another mission, camera and site.
+\item \textbf{Jezero to Gale.} The reverse direction fails (1\,\% fix rate). Of its matches on Gale frames, 10--22\,\% are
+geometrically correct, against 72\,\% for zero-shot LoFTR. The phase-1 head is far weaker than a matcher trained on
+millions of pairs, and the clean Jezero frames do not teach robustness to MARDI's haze and low contrast.
+\item \textbf{LoFTR fine-tuning.} Full fine-tuning of LoFTR's coarse transformer with a plain likelihood loss flattened
+its confidences below the internal match threshold. It returned no matches on Gale.
+\end{itemize}
+These outcomes set the next phase. Initialise the matching head from a pretrained dense matcher rather than
+training it from scratch. Fine-tune with the matcher's own focal loss at a learning rate an order of magnitude lower,
+and select checkpoints by held-out metres. Train on the union of sites and imaging conditions, adding orbital
+repeat-imaging pairs. The Gale-to-Jezero result shows that real, cross-mission supervision already transfers.
+
+\begin{table}[t]\centering\small
+\caption{First results of the dense, real-supervised model with site hold-out. Single-frame fix rate (\%), median
+error (m) and fraction within 25\,m, and INS-replay terminal median (m) with time-averaged NEES.}
+\label{tab:fm3}
+\input{tables/tab_fm3.tex}
+\end{table}
+
 \section{Discussion and limitations}
 Three lessons ran through the programme. First, evaluation decides: small galleries saturated, synthetic tests were
 optimistic, and region-level scores hid metre-level failure. Second, geometry carries the metric fix. The largest
@@ -698,8 +724,8 @@ residual. Coverage above 4\,km is limited by the high-resolution maps. Nothing h
 Real descent imagery, SPICE truth and calibrated cameras turn TRN claims into measurements. On three cameras and two
 sites, explicit camera geometry with an honest inertial filter reaches 4--7\,m terminal error, against 58--150\,m without
 vision. Foundation models earn their place as compact, reusable, self-updating maps for acquisition and mission-to-mission
-memory, provided they are trained for that job. The dense, real-supervised model of Section~\ref{sec:next} is the next
-step.
+memory, provided they are trained for that job. A first dense model trained only on Gale imagery already navigates the Jezero
+descent to 4.6\,m. The real-supervised model of Section~\ref{sec:next} is the next step.
 
 \paragraph{Reproducibility.} Every number in the tables is generated from a results registry that records the code
 commit, configuration, artifact hashes and host for each run. Figures are generated from the stored per-trial outputs.

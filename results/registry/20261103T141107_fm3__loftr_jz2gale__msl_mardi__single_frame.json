@@ -1,0 +1,55 @@
+{
+  "artifacts": {},
+  "config": {
+    "ckpt": "/mnt/mars-trn/v2/fm3/loftr_jz2gale.pt",
+    "floors": {
+      "0": [
+        0.0,
+        0.0
+      ],
+      "1": [
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "created": "2026-11-03T14:11:07+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "by_altitude": {
+      "1500-4000m": {
+        "fix_rate": 0.0,
+        "n": 82,
+        "n_fix": 0
+      },
+      "4000-15000m": {
+        "fix_rate": 0.0,
+        "n": 178,
+        "n_fix": 0
+      },
+      "500-1500m": {
+        "fix_rate": 0.0,
+        "n": 42,
+        "n_fix": 0
+      },
+      "60-500m": {
+        "fix_rate": 0.0,
+        "n": 36,
+        "n_fix": 0
+      }
+    },
+    "confident_wrong_rate": NaN,
+    "error_rate": 0.0,
+    "fix_rate": 0.0,
+    "n_fix": 0,
+    "n_trials": 342,
+    "nees_h_mean": NaN,
+    "nees_h_median": NaN,
+    "nees_ideal": 2.0,
+    "prior_median_m": 177.41239694431692
+  },
+  "name": "fm3/loftr_jz2gale/msl_mardi/single_frame",
+  "notes": ""
+}

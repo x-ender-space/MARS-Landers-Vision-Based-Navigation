@@ -76,11 +76,15 @@ class LoFTRMatcher(_TorchMatcher):
 
     name = "loftr"
 
-    def __init__(self, device: str | None = None, min_conf: float = 0.3):
+    def __init__(self, device: str | None = None, min_conf: float = 0.3, ckpt: str | None = None):
         super().__init__(device)
         import kornia.feature as KF
 
-        self.net = KF.LoFTR(pretrained="outdoor").to(self.device).eval()
+        self.net = KF.LoFTR(pretrained="outdoor")
+        if ckpt:  # Mars fine-tuned weights (coarse transformer), see scripts/v2/train_loftr_mars.py
+            self.net.load_state_dict(self.torch.load(ckpt, map_location="cpu", weights_only=False)["model"])
+            self.name = "loftr_mars"
+        self.net = self.net.to(self.device).eval()
         self.min_conf = min_conf
 
     def match(self, live, ref, ref_valid=None) -> Matches:

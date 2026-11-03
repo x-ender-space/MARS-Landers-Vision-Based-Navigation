@@ -122,3 +122,32 @@ A v3 component is adopted only if it beats the best existing head on the held-ou
 - **Label noise from truth error.** *Mitigation:* pose refinement, ZNCC filtering and
   heteroscedastic weighting.
 - **Overfitting to two sites.** *Mitigation:* phase 3 adds orbital repeat pairs from many sites.
+
+## 9. Phase-1 results (2026-11-03) and the revised phase 2
+
+Real pairs built: LCAM 228, Down-Look 1 084 (3 fps), MARDI 1 440 (all 612 frames), each with about $10^3$ GT
+correspondences. Registry records are under `fm3/*`.
+
+| model | trained on | tested on | fix | median | INS terminal | NEES |
+|---|---|---|---|---|---|---|
+| v3 phase 1 (frozen RC + 1.1 M-param heads) | Jezero | Gale | 1 % | 137 m | 67.8 m | 48 |
+| v3 phase 1 | Gale | Jezero LCAM | 83 % | 35 m | **4.6 m** | **1.2** |
+| LoFTR, coarse transformer fine-tuned | Jezero | Gale | 0 % | — | 55 m (no fixes) | — |
+
+Reference points: best LCAM head 6.6 m (direct alignment); zero-shot LoFTR on MARDI 4.1 m.
+
+**Findings**
+- **Real cross-mission supervision transfers.** The model trained on Gale navigates the Jezero descent to 4.6 m
+  with honest covariance.
+- **The from-scratch head is too weak in the other direction.** Of its matches on Gale, 10–22 % are correct,
+  against 72 % for zero-shot LoFTR. Clean Jezero imagery does not teach MARDI's haze.
+- **Naive LoFTR fine-tuning failed.** Full coarse fine-tuning with a plain NLL loss flattened confidences below the
+  internal threshold, so it returned no matches.
+
+**Revised phase 2**
+1. Initialise the matching head from a pretrained dense matcher (LoFTR / RoMa), not from scratch.
+2. Use the matcher's own focal loss at LR ≤ 1e-6, with partial unfreezing or LoRA, and select checkpoints by
+   held-out metres rather than validation loss.
+3. Train on the union of sites (leave-one-site-out), with photometric and haze augmentation drawn from MARDI
+   statistics, and add orbital repeat-imaging pairs.
+4. Keep the phase-1 Gale model as the cross-mission baseline (4.6 m on Jezero).

@@ -1,4 +1,10 @@
 {
+ "fm3/gale2jz/lvs/sequence": "2026-11-03T14:07:23+0100",
+ "fm3/gale2jz/lvs/single_frame": "2026-11-03T14:05:46+0100",
+ "fm3/jz2gale/msl_mardi/sequence": "2026-11-03T13:49:22+0100",
+ "fm3/jz2gale/msl_mardi/single_frame": "2026-11-03T13:47:30+0100",
+ "fm3/loftr_jz2gale/msl_mardi/sequence": "2026-11-03T14:12:15+0100",
+ "fm3/loftr_jz2gale/msl_mardi/single_frame": "2026-11-03T14:11:07+0100",
  "lvs/acquisition/corr@1000": "2026-11-02T13:36:18+0100",
  "lvs/acquisition/corr@3000": "2026-11-02T13:36:18+0100",
  "lvs/acquisition/corr@8000": "2026-11-02T13:36:18+0100",

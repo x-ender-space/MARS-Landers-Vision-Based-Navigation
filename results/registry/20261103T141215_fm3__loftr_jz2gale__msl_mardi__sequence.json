@@ -1,0 +1,21 @@
+{
+  "artifacts": {},
+  "config": {
+    "ckpt": "/mnt/mars-trn/v2/fm3/loftr_jz2gale.pt"
+  },
+  "created": "2026-11-03T14:12:15+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 58.2579989118546,
+    "final_sigma_h_m": 156.38509747903487,
+    "terminal_median_m": 55.33502439792597,
+    "terminal_nees_h_mean": 0.12146214754427061,
+    "terminal_p90_m": 59.9192266826714,
+    "vision_accepted": 0.0,
+    "vision_attempts": 171.0
+  },
+  "name": "fm3/loftr_jz2gale/msl_mardi/sequence",
+  "notes": ""
+}

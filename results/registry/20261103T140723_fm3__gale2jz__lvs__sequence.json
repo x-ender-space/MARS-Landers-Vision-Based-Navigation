@@ -1,0 +1,21 @@
+{
+  "artifacts": {},
+  "config": {
+    "ckpt": "/mnt/mars-trn/v2/fm3/fm3_gale2jz.pt"
+  },
+  "created": "2026-11-03T14:07:23+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 4.281214312899783,
+    "final_sigma_h_m": 10.008497941279403,
+    "terminal_median_m": 4.625188580156129,
+    "terminal_nees_h_mean": 1.2211870115019041,
+    "terminal_p90_m": 19.89291424666355,
+    "vision_accepted": 64.0,
+    "vision_attempts": 73.0
+  },
+  "name": "fm3/gale2jz/lvs/sequence",
+  "notes": ""
+}
