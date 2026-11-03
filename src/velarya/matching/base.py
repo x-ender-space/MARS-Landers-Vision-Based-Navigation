@@ -51,7 +51,7 @@ def available_matchers() -> dict[str, bool]:
 
     from velarya.matching import adapters, zncc_matcher  # noqa: F401
 
-    needs = {"sift": "cv2", "loftr": "kornia", "lightglue": "kornia", "roma": "romatch"}
+    needs = {"sift": "cv2", "loftr": "kornia", "lightglue": "kornia", "roma": "romatch", "fm3": "timm"}
     return {n: (n not in needs or importlib.util.find_spec(needs[n]) is not None) for n in _REGISTRY}
 
 

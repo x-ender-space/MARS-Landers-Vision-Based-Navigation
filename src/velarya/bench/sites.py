@@ -53,13 +53,14 @@ def _sp():
     return sp
 
 
-def m2020_rdcam_site(stride: int = 1) -> EdlSite:
+def m2020_rdcam_site(stride: int = 1, selection: str = "selected") -> EdlSite:
     sp = _sp()
     p = M2020Paths()
     kern = [os.path.join(p.spice, k) for k in M2020_KERNELS]
     for k in kern:
         sp.furnsh(k)
-    sel = json.load(open(f"{DATA}/m2020_rdcam/selected.json"))[::stride]
+    path = f"{DATA}/m2020_rdcam/selected.json" if selection == "selected" else f"{DATA}/m2020_rdcam_dense/selected.json"
+    sel = json.load(open(path))[::stride]
     frames = []
     for r in sel:
         f = f"{DATA}/m2020_rdcam/" + os.path.basename(r["img"])
@@ -71,7 +72,7 @@ def m2020_rdcam_site(stride: int = 1) -> EdlSite:
                    p.cache, 60.0, frames)
 
 
-def msl_mardi_site(stride: int = 1, product: str = "drcl") -> EdlSite:
+def msl_mardi_site(stride: int = 1, product: str = "drcl", selection: str = "selected") -> EdlSite:
     sp = _sp()
     d = f"{DATA}/msl_spice"
     kern = ["/mnt/mars-trn/spice/naif0012.tls", "/mnt/mars-trn/spice/pck00010.tpc", "/mnt/mars-trn/spice/de438s.bsp",
@@ -89,7 +90,7 @@ def msl_mardi_site(stride: int = 1, product: str = "drcl") -> EdlSite:
         et0 = sp.utc2et(utc)
         for j, i in enumerate(idx):
             t_of[allf[i]["product"]] = et0 + (j + 0.5) / len(idx)  # stamp truncates to the second
-    sel = json.load(open(f"{DATA}/msl_mardi/selected.json"))[::stride]
+    sel = json.load(open(f"{DATA}/msl_mardi/{'selected' if selection == 'selected' else 'selected_all'}.json"))[::stride]
     frames = []
     cam_model = None
     sub = "msl_mardi_drcl" if product == "drcl" else "msl_mardi"
@@ -139,9 +140,10 @@ def _paths(s: EdlSite) -> M2020Paths:
 
 
 def load_site_sequence(name: str, *, width: int = 512, stride: int = 1, dt_truth: float = 0.1,
-                       att_latency_s: float = 0.0, time_offset_s: float = 0.0) -> BenchSequence:
+                       att_latency_s: float = 0.0, time_offset_s: float = 0.0,
+                       selection: str = "selected") -> BenchSequence:
     """``att_latency_s``: camera-clock latency (attitude sampled at et+latency), fitted on a calibration fold."""
-    s = SITES[name](stride)
+    s = SITES[name](stride, selection=selection)
     sp = _sp()
     W1 = sp.utc2et(s.utc_end)
     st, _ = sp.spkezr(s.body, W1, "IAU_MARS", "NONE", "MARS")

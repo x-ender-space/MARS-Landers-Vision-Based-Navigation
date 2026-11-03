@@ -168,3 +168,51 @@ register("sift")(lambda **kw: SIFTMatcher(**kw))
 register("loftr")(lambda **kw: LoFTRMatcher(**kw))
 register("lightglue")(lambda **kw: LightGlueMatcher(**kw))
 register("roma")(lambda **kw: RoMaMatcher(**kw))
+
+
+class FM3Matcher(_TorchMatcher):
+    """FM v3 dense matcher (frozen Mars-FM tokens + trained coarse/fine heads). Checkpoint from
+    ``ckpt`` or $VELARYA_FM3_CKPT."""
+
+    name = "fm3"
+
+    def __init__(self, ckpt: str | None = None, device: str | None = None, thr: float = 0.05):
+        super().__init__(device)
+        import os
+
+        from velarya.fm.dense import FrozenViT
+        from velarya.fm3.model import DenseMatcherV3
+
+        path = ckpt or os.environ["VELARYA_FM3_CKPT"]
+        ck = self.torch.load(path, map_location="cpu", weights_only=False)
+        self.model = DenseMatcherV3().to(self.device).eval()
+        self.model.load_state_dict(ck["model"])
+        self.vit = FrozenViT.load(ck.get("backbone", "rc"), self.device)
+        self.thr = thr
+
+    def match(self, live, ref, ref_valid=None) -> Matches:
+        from scipy.ndimage import zoom
+
+        from velarya.fm3.model import G, S, match
+        from velarya.fm3.train_utils import norm_img
+
+        h0, w0 = live.shape
+        h1, w1 = ref.shape
+        L = zoom(np.nan_to_num(live, nan=float(np.nanmean(live))), (S / h0, S / w0), order=1)[:S, :S]
+        Rr = zoom(np.nan_to_num(ref, nan=0.0), (S / h1, S / w1), order=1)[:S, :S]
+        rv = None
+        if ref_valid is not None:
+            rvz = zoom(ref_valid.astype(np.float32), (G / h1, G / w1), order=1)[:G, :G] > 0.9
+            rv = rvz
+        t = self.torch
+        tl = t.from_numpy(self.vit._tokens(L).reshape(G, G, -1))[None].to(self.device)
+        tr = t.from_numpy(self.vit._tokens(Rr).reshape(G, G, -1))[None].to(self.device)
+        il = t.from_numpy(norm_img(L))[None, None].to(self.device)
+        ir = t.from_numpy(norm_img(Rr))[None, None].to(self.device)
+        ul, ur, cf = match(self.model, tl, il, tr, ir, ref_valid=rv, thr=self.thr)
+        ul = ul * [w0 / S, h0 / S]
+        ur = ur * [w1 / S, h1 / S]
+        return Matches(ul, ur, cf)
+
+
+register("fm3")(lambda **kw: FM3Matcher(**kw))

@@ -1,0 +1,751 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
+\title{\textbf{Terrain-Relative Navigation on Real Mars Descent Imagery:\\Geometry, Learned Representations, and Reusable Embedding Maps}}
+\author{VELARYA Mars TRN Program \\ X-ENDER Space}
+\date{November 2026}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Exp}{\operatorname{Exp}}
+\newcommand{\Log}{\operatorname{Log}}
+\newcommand{\skw}[1]{[#1]_{\times}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study vision-based terrain-relative navigation (TRN) for Mars entry, descent and landing using \emph{real}
+descent imagery from three cameras and two missions: the Perseverance Lander Vision System camera (LCAM) and
+Rover Down-Look Camera at Jezero crater, and the Curiosity Mars Descent Imager (MARDI) at Gale crater. Every
+result is scored in metres against SPICE-reconstructed trajectories. The work began from a
+foundation model (FM) transferred from an Earth-observation model (CLAY) and adapted to Mars with a
+descent-domain self-distillation recipe. That model was a strong place-recognition prior (81\,\% region-level
+top-1 on real descent frames against 62\,\% for CLAY), but metric evaluation showed it to be a \emph{region}
+prior and not a metric localiser. Pursuing metric accuracy on real frames exposed three geometric error sources in
+the ground-truth and rendering chain (a 5.4\,\% east--west map-scale error from the equirectangular projection, a
+spacecraft-clock misreading of up to 1\,s, and a nadir north-up reference that ignores camera attitude). Correcting
+them, rendering the map in the camera's own frame and estimating the full 6-DoF pose gives a single-frame median
+error of 18.9\,m on held-out LCAM frames from a 150\,m prior, compared with 243--844\,m for the initial 2-D
+registration. Fused into an error-state inertial navigator with $\chi^2$ gating and a map-tie covariance floor,
+the replayed descents end at 6.6, 4.9 and 4.1\,m terminal error (LCAM, Down-Look, MARDI) against 150, 137 and
+58\,m without vision, with consistent or conservative covariance. We then measure where an FM helps. Frozen or fine-tuned FM
+tokens degrade dense alignment. For kilometre-scale acquisition, FM retrieval matches FFT correlation in accuracy,
+and a retrieval head fine-tuned on orbital data alone keeps that accuracy at 128 bytes per tile, six to fourteen times less
+onboard data than the image map depending on the altitude band. We argue that such compact, self-generated embedding maps are the natural medium for
+spacecraft to learn from one mission to the next without a human map-making loop, and we lay out a dense,
+real-supervised foundation model as the next step.
+\end{abstract}
+
+\section{Introduction}
+Pinpoint landing requires the vehicle to know where it is relative to the terrain during the last kilometres of
+descent, when inertial dead reckoning has drifted by hundreds of metres and the hazards that matter are a few metres
+across. Terrain-relative navigation (TRN) closes that gap by registering descent images to an orbital map
+\cite{chengansar2005,mourikis2009,johnson2017lvs}. Mars 2020 flew the first TRN system on Mars, the Lander Vision
+System (LVS) \cite{johnson2017lvs,johnson2022lvs}. Two properties dominate the design problem. A wrong fix is far
+more dangerous than no fix, so the uncertainty the system reports must be honest. And the gap between a descent
+image and an orbital map is large: different sensor, sun angle, viewing geometry, resolution and atmosphere.
+
+Learned visual representations promise robustness to exactly these changes, and large self-supervised foundation
+models (FMs) transfer surprisingly well to new imaging domains \cite{oquab2023dinov2,clay2024}. This paper reports a
+programme that set out to build TRN around such a model, and records the path that programme took. The path matters
+because several conclusions reversed once the evaluation moved from simulated to real imagery and from
+place-recognition scores to metres.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A Mars FM transferred from an Earth-observation model and adapted with a descent-domain DINOv2 recipe, and the
+evaluation protocol that selected it (large galleries, cross-modal tests, real descent frames).
+\item A real-image metric benchmark built from public data: three descent cameras, two landing sites, SPICE truth,
+camera self-calibration on held-out folds, and a results registry that ties every number to code and data.
+\item The geometric corrections needed to make that benchmark meaningful (map projection scale, spacecraft-clock time
+base, camera-frame rendering), and camera-model estimation from the descent itself (field of view, image
+orientation, mounting rotation, camera--clock latency, image-time offset).
+\item A navigation chain whose fixes come from real images: camera-frame map rendering, 6-DoF direct alignment or
+matching with a known-attitude bearing solver, $\chi^2$ gating, and an error-state inertial navigator with a map-tie
+covariance floor. It reaches 4--7\,m terminal error on all three cameras with consistent or conservative covariance.
+\item A measured account of where an FM helps (compact km-scale acquisition) and where it does not (dense metric
+alignment), and an argument, with the storage and update mathematics, for embedding maps as a medium for
+mission-to-mission learning.
+\end{enumerate}
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.95\linewidth]{figs/fig_pipeline.png}
+\caption{Navigation chain. The prior (position and covariance) from the inertial navigator selects the acquisition
+window and the pose at which the map is rendered. A vision head turns the real frame into a metric fix. The
+$\chi^2$ gate and fault isolation decide whether the fix is fused.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Related work}
+\textbf{Mars TRN.} Landmark-based position estimation \cite{chengansar2005}, vision-aided inertial navigation for
+EDL \cite{mourikis2009}, and the Mars 2020 LVS \cite{johnson2017lvs,johnson2022lvs} established image-to-map
+registration with inertial fusion. OSIRIS-REx Natural Feature Tracking \cite{olds2022nft} applied rendered-template
+matching at a small body. \textbf{Self-supervised foundation models.} DINO, iBOT and DINOv2
+\cite{caron2021dino,zhou2022ibot,oquab2023dinov2} learn transferable global and patch features; KoLeo
+\cite{sablayrolles2019koleo} spreads embeddings; register tokens \cite{darcet2024registers} clean dense maps. CLAY
+\cite{clay2024} adapts these ideas to Earth observation. \textbf{Matching and retrieval.} SIFT \cite{lowe2004sift},
+LoFTR \cite{sun2021loftr}, LightGlue \cite{lindenberger2023lightglue} with DISK \cite{tyszkiewicz2020disk}, and
+RoMa \cite{edstedt2024roma} provide sparse and dense correspondences; NetVLAD \cite{arandjelovic2016netvlad},
+generalised-mean pooling \cite{radenovic2019gem} and product quantisation \cite{jegou2011pq} provide compact
+retrieval. \textbf{Estimation.} We use the error-state Kalman filter \cite{sola2017eskf}, $\chi^2$ innovation
+gating and NEES consistency tests \cite{barshalom2001}, Huber M-estimation \cite{huber1964} and RANSAC
+\cite{fischler1981ransac}.
+
+\section{Data and ground truth}
+\label{sec:data}
+\subsection{Orbital data}
+The FM is adapted on the MurrayLab global CTX mosaic \cite{dickson2018murraylab} (about $1.8\times10^6$ tiles of
+$512^2$ pixels at 5\,m) and evaluated additionally on 82\,374 HiRISE tiles \cite{mcewen2007hirise}. Navigation uses
+the Jezero HiRISE 1\,m DTM and 25\,cm orthomosaic produced for Mars 2020 TRN, and the USGS 1\,m DEM and 25\,cm
+orthomosaic of Gale crater, both on the Mars 2000 sphere ($R=3\,396\,190$\,m) in an equirectangular projection with
+standard parallel $0^\circ$.
+
+\subsection{Real descent imagery}
+Table~\ref{tab:data} lists the three descent sets. The LCAM PNGs come from the Mars 2020 raw-image service. The Down-Look
+frames come from the PDS EDL camera bundle (30\,fps, microsecond spacecraft-clock stamps). The MARDI frames are the PDS
+DRCL products, which are radiometrically corrected and geometrically linearised to a CAHV pinhole model
+\cite{yakimovsky1978cahv,malin2017mardi}. All three are scored only on frames with at least 60\,m altitude above ground
+(AGL) and usable contrast.
+
+\begin{table}[t]\centering\small
+\caption{Real descent data used for evaluation.}
+\label{tab:data}
+\begin{tabular}{lllrl}
+\toprule
+Camera & Mission / site & Product & frames & altitude span\\
+\midrule
+LCAM (LVS) & Perseverance / Jezero & raw PNG $1024^2$ & 73 & 11.0\,km -- 105\,m\\
+Rover Down-Look & Perseverance / Jezero & PDS EDL FDR $1280{\times}1024$ & 163 & 10.3\,km -- 52\,m\\
+MARDI & Curiosity / Gale & PDS DRCL $2108{\times}1533$ & 171 & 9.8\,km -- 50\,m\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Truth trajectory and the local frame}
+Truth comes from the NAIF EDL reconstructions \cite{acton1996spice}: the Mars 2020 descent stage (body $-168031$,
+\texttt{m2020\_edl\_v01}) and the MSL rover ($-76$, \texttt{msl\_edl\_v01}), with attitude from the EDL C-kernels. All
+navigation happens in a local East--North--Up (ENU) frame at the landing site. With site longitude $\lambda_0$,
+latitude $\varphi_0$ and origin $\bm O$ (the descent-stage position just before touchdown),
+\begin{equation}
+\bm e=\begin{pmatrix}-\sin\lambda_0\\ \cos\lambda_0\\ 0\end{pmatrix},\;
+\bm n=\begin{pmatrix}-\sin\varphi_0\cos\lambda_0\\ -\sin\varphi_0\sin\lambda_0\\ \cos\varphi_0\end{pmatrix},\;
+\bm u=\begin{pmatrix}\cos\varphi_0\cos\lambda_0\\ \cos\varphi_0\sin\lambda_0\\ \sin\varphi_0\end{pmatrix},\qquad
+\bm x_{\mathrm{ENU}}=B(\bm X-\bm O),\quad B=[\bm e\;\bm n\;\bm u]^{\top}.
+\label{eq:enu}
+\end{equation}
+
+\paragraph{Map projection scale.} The maps are equirectangular with standard parallel $\varphi_1=0$:
+$x_m=R\lambda$, $y_m=R\varphi$. True east distance is $R\cos\varphi\,d\lambda$, so map $x$ is stretched by
+$1/\cos\varphi$ relative to metres. At Jezero ($\varphi_0=18.4446^\circ$) the factor is $1.0541$. A pipeline that adds
+ENU metres directly to map coordinates therefore distorts every reference by 5.4\,\% east--west. We instead resample
+the maps onto a true ENU grid. Each grid node $(E,N)$ is lifted to the tangent plane, projected radially to the sphere,
+and converted to map coordinates:
+\begin{equation}
+\bm Q=R\bm u+E\bm e+N\bm n,\quad \hat{\bm q}=\bm Q/\lVert\bm Q\rVert,\quad
+\lambda=\operatorname{atan2}(\hat q_y,\hat q_x),\;\varphi=\arcsin\hat q_z .
+\label{eq:resample}
+\end{equation}
+The terrain height in the local frame includes the tangent-plane sag,
+\begin{equation}
+z(E,N)=h(\lambda,\varphi)-h_0-\big(R-\sqrt{R^2-d^2}\big)\approx h-h_0-\frac{d^2}{2R},\qquad d^2=E^2+N^2,
+\label{eq:sag}
+\end{equation}
+which is 3.7\,m at 5\,km from the site.
+
+\paragraph{Spacecraft-clock time base.} LCAM file names carry the clock as seconds plus a three-digit fraction
+(\texttt{\_0666952777\_400\_} = 666952777.400\,s). The Mars 2020 SCLK kernel counts the fine field in units of
+$1/65536$\,s, so the fraction $m$ must be converted as
+\begin{equation}
+t = t_{\mathrm{sec}} + \frac{\operatorname{round}(65536\,m/1000)}{65536},
+\label{eq:sclk}
+\end{equation}
+while passing the digits directly reads $m/65536$\,s. The resulting error is
+$\Delta t=m/1000-m/65536\in[0,0.984]$\,s, tens of metres at descent speed. We selected the interpretation from
+the data: LCAM fires at a steady cadence, so the correct reading minimises the cadence irregularity
+$\mathcal I=\overline{|\Delta t_{k+1}-\Delta t_k|}$. Decimal seconds give $\mathcal I=0.34$\,s with intervals of
+3.3--3.4\,s; the tick reading gives $\mathcal I=0.48$\,s with a 3--4\,s integer pattern (Fig.~\ref{fig:timing}a).
+The median of $|\Delta t_{k+1}-\Delta t_k|$ selects the wrong reading, because most tick-read intervals are exactly
+3\,s.
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.95\linewidth]{figs/fig_timing.png}
+\caption{Time bases. (a) LCAM inter-frame intervals under the two readings of the clock fraction. (b) MARDI
+real--render agreement (mean translation-tolerant ZNCC on the calibration fold) against a global image-time offset.
+The peak at $\Delta t\approx-2.9$\,s is where the calibrated field of view equals the one implied by the product's own
+CAHV model. Values in (b) are transcribed from the offset sweep.}
+\label{fig:timing}
+\end{figure}
+
+\section{Camera model}
+\label{sec:camera}
+A world point $\bm X$ projects into a pinhole camera with pose $(R_{wc},\bm C)$ as
+\begin{equation}
+\bm p=R_{wc}^{\top}(\bm X-\bm C),\qquad \pi(\bm p)=\begin{pmatrix}f_x p_x/p_z+c_x\\ f_y p_y/p_z+c_y\end{pmatrix},\qquad
+\frac{\partial\pi}{\partial\bm p}=\begin{pmatrix}f_x/p_z&0&-f_xp_x/p_z^2\\0&f_y/p_z&-f_yp_y/p_z^2\end{pmatrix}.
+\label{eq:proj}
+\end{equation}
+The camera attitude composes the reconstructed body attitude with a fixed mounting rotation and an image-orientation
+element $D$ from the dihedral group of order 8 (released images can be rotated or mirrored relative to the camera frame):
+\begin{equation}
+R_{wc}(t)=B\,R_{\mathrm{IAU}\leftarrow\mathrm{body}}(t+\tau)\,R_{\mathrm{mount}},\qquad I_{\mathrm{cam}}=D(I_{\mathrm{file}}),
+\label{eq:att}
+\end{equation}
+with a camera--clock latency $\tau$. None of the three cameras has a public calibrated model in the SPICE kernels, so we
+estimate $(D,f,R_{\mathrm{mount}},\tau)$ and, for MARDI, a global image-time offset, from the descent itself.
+The estimate uses only a \emph{calibration fold} (every second frame); scores come from the other fold, and the two are
+then swapped.
+
+\paragraph{Orientation and focal length.} With $\mathcal F$ the calibration frames and $L(\cdot)$ local contrast
+normalisation, we maximise the mean translation-tolerant correlation between each oriented frame and the map rendered
+at its true pose:
+\begin{equation}
+(D^\star,f^\star)=\arg\max_{D,f}\;\frac{1}{|\mathcal F|}\sum_{i\in\mathcal F}\max_{\bm s}\operatorname{ZNCC}\!\Big(L\big(D(I_i)\big),\,L\big(\mathcal R_i(f)\big);\bm s\Big),
+\label{eq:calib}
+\end{equation}
+first on a coarse grid at 256\,px, then on a $0.5^\circ$ grid at full resolution for cameras whose scale was not
+otherwise constrained.
+
+\paragraph{Mounting rotation.} At each calibration frame we run the pose aligner of Section~\ref{sec:align} with a
+tight position prior at truth and a loose attitude prior. The returned rotation $\hat R_i$ gives a residual in the
+tangent space, and the mount is updated by the component-wise median, a robust approximation of the $SO(3)$ mean for
+small residuals:
+\begin{equation}
+R_{\mathrm{mount}}\leftarrow R_{\mathrm{mount}}\Exp\!\Big(\operatorname{med}_i\Log\big(R_{wc,i}^{\top}\hat R_i\big)\Big).
+\label{eq:mount}
+\end{equation}
+
+\paragraph{Latency and time offset.} For a camera--clock latency $\tau$, the attitude residual is approximately
+$\delta\bm\theta_i\approx\bm\omega_i\tau$, with $\bm\omega_i$ the body rate from the C-kernel. The least-squares
+estimate is
+\begin{equation}
+\hat\tau=\frac{\sum_i\langle\delta\bm\theta_i,\bm\omega_i\rangle}{\sum_i\lVert\bm\omega_i\rVert^2}.
+\label{eq:latency}
+\end{equation}
+For the Down-Look camera $\hat\tau=57$\,ms. The residuals correlate with the rates ($r=0.71$), and the correction
+lowers the median attitude residual from $0.47^\circ$ to $0.38^\circ$. For MARDI, whose image times are given to the
+whole second, the sub-second time is interpolated from the frame order within each second, and a global offset is
+chosen by maximising Eq.~\eqref{eq:calib} over $\Delta t$ (Fig.~\ref{fig:timing}b): $\Delta t^\star=-2.9$\,s.
+
+Table~\ref{tab:cam} summarises the camera models. For LCAM, a later scale test (rendering at focal-length multiples
+$s\in[0.7,1.5]$ in steps of 0.05--0.15 at truth) prefers $s=1.05$ on every tested frame, so its field of view is about $84^\circ$
+rather than the $87^\circ$ estimated. All LCAM numbers in this paper use the $87^\circ$ model, so they slightly understate what
+that camera can achieve.
+
+\begin{table}[t]\centering\small
+\caption{Estimated camera models on calibration fold 0. For LCAM, fold 1 agrees to within $2^\circ$ in field of
+view and $0.1^\circ$ in mounting.}
+\label{tab:cam}
+\begin{tabular}{lrlll}
+\toprule
+Camera & HFOV & orientation & mounting residual & time\\
+\midrule
+LCAM & $87^\circ$ (scale test: $\approx84^\circ$) & rot$90^3$ & $1.4^\circ$ pitch & decimal SCLK\\
+Down-Look & $35^\circ$ & rot$90^2$ & $0.8^\circ$ & latency 57\,ms\\
+MARDI (DRCL) & $78^\circ$ (CAHV: $78.0^\circ$) & rot$90^2$ & $0.3^\circ$ & offset $-2.9$\,s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{A foundation model for Mars descent imagery}
+\label{sec:fm}
+\subsection{Transfer and adaptation}
+The encoder $f_\theta$ is a ViT-L/14 with four register tokens at $518^2$ input, giving a $37{\times}37$ grid of
+1024-dimensional patch tokens. Student and teacher are initialised from the CLAY v1.5 teacher; the teacher is an
+exponential moving average of the student, $\theta_t\leftarrow m\theta_t+(1-m)\theta_s$ with $m=0.996$. The DINO
+objective over multi-crop views (two global $518^2$, four local $224^2$) is
+\begin{equation}
+\mathcal L_{\mathrm{DINO}}=\sum_{u\in\mathcal G}\sum_{v\neq u}-P_t(u)^{\top}\log P_s(v),\qquad
+P_t(u)=\operatorname{softmax}\!\Big(\frac{g_t(f_{\theta_t}(u))-\bm c}{\tau_t}\Big),\;
+P_s(v)=\operatorname{softmax}\!\Big(\frac{g_s(f_{\theta_s}(v))}{\tau_s}\Big),
+\label{eq:dino}
+\end{equation}
+with centring $\bm c$ and $K=16\,384$ prototypes. The masked-patch term \cite{zhou2022ibot} and the KoLeo spreading
+term \cite{sablayrolles2019koleo} complete the objective:
+\begin{equation}
+\mathcal L_{\mathrm{iBOT}}=\sum_{i\in\mathcal M}-P^{p}_t(u_i)^{\top}\log P^{p}_s(\hat v_i),\qquad
+\mathcal L_{\mathrm{KoLeo}}=-\frac1n\sum_{i=1}^{n}\log\min_{j\neq i}\lVert\bm z_i-\bm z_j\rVert_2,\qquad
+\mathcal L=\mathcal L_{\mathrm{DINO}}+\mathcal L_{\mathrm{iBOT}}+0.1\,\mathcal L_{\mathrm{KoLeo}}.
+\label{eq:fmloss}
+\end{equation}
+The descent-domain step composes every view with
+$T=T_{\mathrm{sensor}}\circ T_{\mathrm{haze}}\circ T_{\mathrm{illum}}\circ T_{\mathrm{persp}}$: an oblique-view
+homography, a multiplicative illumination gradient $I'=I(1+a\hat u+b\hat v)^{\gamma}$ (a first-order proxy for the
+incidence term of the Hapke model \cite{hapke1981}), airlight compositing $I'=(1-\omega)I+\omega A$, and sensor blur,
+noise and quantisation. Because self-distillation pulls all views of a tile to one embedding, training under $T$
+encourages $f_\theta(Tx)\approx f_\theta(x)$, the descent-to-orbital invariance TRN needs, without paired data.
+
+\subsection{What the evaluations selected, and what they showed}
+The adaptation went through five objectives, each kept or dropped by measurement (Fig.~\ref{fig:fm}a):
+\begin{itemize}
+\item \textbf{MAE.} Masked-autoencoder adaptation collapsed instance retrieval (hard-augmentation R@1 4\,\%).
+\item \textbf{Plain DINO.} A tiny 160-tile test read 100\,\% for plain DINO, but a 2000-tile gallery revealed a mild
+collapse (hard R@1 10\,\%). Small galleries saturate, so all later decisions used the large gallery.
+\item \textbf{Full DINOv2 recipe.} The full recipe (multi-crop, KoLeo, strong augmentation) beat CLAY same-modally
+(hard 62.5 vs 46.0) but regressed it cross-modally on synthetic descent queries.
+\item \textbf{Descent-domain augmentation.} Adding descent augmentation gave the only model that improves on CLAY
+same-modally (hard 64.5) while matching it cross-modally (prior-constrained R@1 34.4 vs 35.1 at $C=10$). We refer to
+this as the Mars FM.
+\item \textbf{Training length.} Longer training degraded real-descent retrieval past about 2000 steps (58\,\% at 4000
+steps against a peak of 83\,\%). A HiRISE fine-scale tier did not improve crater recall and reduced real-descent
+retrieval from 81\,\% to 41\,\%.
+\end{itemize}
+
+On 86 real LCAM frames retrieving Jezero CTX tiles among 300 distractors (chance 13\,\%), the Mars FM reached 81\,\%
+top-1 against 62\,\% for CLAY. Measured in metres against SPICE, however, the global embedding was a region prior:
+within a 50\,km prior the median error was 40\,km for the Mars FM and 43\,km for CLAY, roughly the chance level for that
+disk. This single measurement redirected the programme from embedding matching to geometry.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_fm.png}
+\caption{(a) FM adaptation lineage on a 2000-tile CTX gallery. Same-modal: hard-augmentation R@1. Cross-modal:
+synthetic descent query, prior-constrained R@1 with $C=10$ candidates (MAE and plain DINO were not evaluated
+cross-modally). Values transcribed from the adaptation runs. (b) FM patch tokens as alignment channels in the pose
+solver (Section~\ref{sec:fmroles}). (c) km-scale acquisition: fraction of final fixes within 50\,m.}
+\label{fig:fm}
+\end{figure}
+
+\section{From images to metric fixes}
+\label{sec:align}
+\subsection{Camera-frame map rendering}
+Rather than cropping a north-up nadir patch, we render the map as the camera would see it. For each pixel the ray
+$\bm X(t)=\bm C+t\bm d$, with $\bm d=R_{wc}K^{-1}(u,v,1)^{\top}/\lVert\cdot\rVert$, is intersected with the height
+field by a damped fixed-point iteration
+\begin{equation}
+t_{k+1}=\tfrac12 t_k+\tfrac12\,g(t_k),\qquad g(t)=\frac{C_z-z\big(\bm C_{xy}+t\bm d_{xy}\big)}{-d_z}.
+\label{eq:ray}
+\end{equation}
+The damped map has derivative $(1+g')/2$ with $g'=\nabla z\cdot\bm d_{xy}/d_z$. It is a contraction whenever
+$-3<g'<1$, which holds with a wide margin for slopes below $20^\circ$ and off-nadir angles below $45^\circ$
+($|g'|\le\tan20^\circ\tan45^\circ\approx0.36$). The orthoimage is sampled at the intersection, and every reference
+pixel keeps its 3-D point $\bm X(u)$. Fig.~\ref{fig:geometry} shows why this matters: at the true pose the nadir crop
+shows the wrong area or orientation, while the camera-frame render matches the real frame.
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.92\linewidth]{figs/fig_geometry.png}
+\caption{Real frames against references at the SPICE-true position. A nadir north-up crop ignores camera attitude and
+shows the wrong area or orientation. The camera-frame render with the calibrated camera matches the real frame. The
+MARDI frame is shown with local contrast enhancement.}
+\label{fig:geometry}
+\end{figure}
+
+\subsection{Direct 6-DoF pose alignment}
+Let $F_\ell$ and $F_r$ be appearance-robust feature images of the live frame and of the reference rendered at the prior
+pose (local contrast normalisation; optionally gradient-orientation channels), and let $\{u_i,\bm X_i\}$ be reference
+pixels with strong gradients and their 3-D points. We estimate a pose increment $\bm\xi=(\delta\bm\theta,\delta\bm
+C)\in\R^6$ with $R\leftarrow R\Exp(\delta\bm\theta)$ and $\bm C\leftarrow\bm C+\delta\bm C$ by minimising
+\begin{equation}
+E(\bm\xi)=\sum_i\rho_k\!\Big(\big\lVert F_\ell\big(\pi(\bm p_i)\big)-F_r(u_i)\big\rVert\Big)+\tfrac12\,\bm d(\bm\xi)^{\top}\Lambda\,\bm d(\bm\xi),
+\quad \bm d=\big(\Log(R_p^{\top}R),\;\bm C-\bm C_p\big),
+\label{eq:align}
+\end{equation}
+where $\rho_k(x)=x^2/2$ for $x\le k$ and $k(x-k/2)$ otherwise is the Huber loss \cite{huber1964}, and $\Lambda$ is the prior information (attitude from the inertial
+unit and C-kernel, position from the navigator). With the right perturbation,
+$\bm p=\Exp(\delta\bm\theta)^{\top}R^{\top}(\bm X-\bm C)\approx\bm p+\skw{\bm p}\delta\bm\theta$. The residual Jacobian
+is therefore, with $\nabla F_\ell\in\R^{C\times2}$ the image Jacobian of the $C$ feature channels,
+\begin{equation}
+J_i=\nabla F_\ell\big(\pi(\bm p_i)\big)\,\frac{\partial\pi}{\partial\bm p}\Big|_{\bm p_i}\,\big[\,\skw{\bm p_i}\;\;-R^{\top}\big]\in\R^{C\times6}.
+\label{eq:jac}
+\end{equation}
+Each Levenberg--Marquardt step \cite{marquardt1963} solves
+\begin{equation}
+\Big(H+\Lambda+\lambda\operatorname{diag}(H+\Lambda)\Big)\bm\xi=-\big(\bm g+\Lambda\bm d_0\big),\qquad
+H=\frac{1}{\hat\sigma^2\kappa}\sum_i w_iJ_i^{\top}J_i,\quad \bm g=\frac{1}{\hat\sigma^2\kappa}\sum_i w_iJ_i^{\top}\bm r_i,
+\label{eq:lm}
+\end{equation}
+with iteratively reweighted Huber weights $w_i=\min(1,k/\lVert\bm r_i\rVert)$ and a robust scale
+$\hat\sigma=1.4826\operatorname{med}_i\lVert\bm r_i\rVert/\sqrt C$. The optimisation runs coarse to fine on a
+four-level pyramid. It is seeded by the top-$k$ peaks of a global ZNCC shift search, each converted to a centre
+hypothesis with the bearing solver below. The hypothesis with the highest final ZNCC wins, and the frame is rejected
+as ambiguous if a hypothesis farther than $\max(3\sigma,30\,\mathrm m)$ scores within 10\,\%. The posterior covariance is
+\begin{equation}
+\Sigma_{\bm\xi}=(H+\Lambda)^{-1},\qquad \kappa=\pi\rho^2,
+\label{eq:cov}
+\end{equation}
+where $\kappa$ accounts for the correlation of neighbouring residuals: a field with correlation length $\rho$ pixels
+carries about $N/\kappa$ independent samples ($\rho=1.5$).
+
+\subsection{Matching and a known-attitude position solver}
+A matcher returns correspondences $u_i^\ell\leftrightarrow u_i^r$, and each reference pixel carries $\bm X_i$. During
+descent the attitude is known far better than the position, so we solve for the camera centre alone. The world bearing
+$\bm b_i=R_{wc}K^{-1}\tilde u_i^\ell/\lVert\cdot\rVert$ must be parallel to $\bm X_i-\bm C$. With the projector
+$P_i=I-\bm b_i\bm b_i^{\top}$ the constraint is $P_i(\bm X_i-\bm C)=\bm 0$, and the weighted least-squares solution
+and its covariance are
+\begin{equation}
+\hat{\bm C}=\Big(\sum_iw_iP_i\Big)^{-1}\sum_iw_iP_i\bm X_i,\qquad
+\Sigma_{\bm C}=\Big(\sum_i\frac{P_i}{\sigma_\theta^2\rho_i^2}\Big)^{-1},\qquad \rho_i=\lVert\bm X_i-\hat{\bm C}\rVert .
+\label{eq:bearing}
+\end{equation}
+The covariance follows because an angular error $\sigma_\theta$ displaces the ray by $\sigma_\theta\rho_i$
+perpendicular to $\bm b_i$. The residual $P_i(\bm X_i-\bm C)$ then has covariance $\sigma_\theta^2\rho_i^2P_i$, whose
+pseudo-inverse is $P_i/(\sigma_\theta^2\rho_i^2)$ because $P_i$ is an orthogonal projector. Two correspondences fix the
+centre, so RANSAC \cite{fischler1981ransac} samples pairs. Inliers are re-solved with $w_i=\rho_i^{-2}$, and
+$\hat\sigma_\theta^2=\sum_i\theta_i^2/(2n-3)$ is estimated from the inlier angular residuals with a floor of half a
+pixel. A full 6-DoF DLT + Gauss--Newton PnP is available for cases where the attitude is not trusted.
+
+\subsection{Model-error floor}
+The Hessian and reprojection covariances describe image noise only. Real fixes also carry map registration error,
+residual camera-model error and truth error. For each head we fit, on the calibration fold only, a per-axis floor
+\begin{equation}
+\tfrac12\lVert\bm e_i\rVert^2\approx\sigma^2_{\mathrm{claim},i}+\sigma_m^2+\sigma_{px}^2g_i^2,\qquad g_i=\frac{h_i}{f},
+\label{eq:floor}
+\end{equation}
+by non-negative least squares after excluding errors above five times the median, so that gross outliers remain the
+gate's job. Here $g_i$ is the ground size of a pixel. The floor $\sigma_m^2+\sigma_{px}^2g^2$ is added to every
+reported covariance.
+
+\section{Fusion: an error-state inertial navigator}
+\label{sec:ins}
+The nominal state is $(\bm p,\bm v,\bm q,\bm b_a,\bm b_g)$ and the error state is
+$\delta\bm x=(\delta\bm p,\delta\bm v,\delta\bm\theta,\delta\bm b_a,\delta\bm b_g)\in\R^{15}$ \cite{sola2017eskf}.
+With specific force $\tilde{\bm f}$, rate $\tilde{\bm\omega}$ and gravity $\bm g=(0,0,-3.7278)$\,m\,s$^{-2}$,
+\begin{equation}
+\bm a=R(\bm q)(\tilde{\bm f}-\bm b_a)+\bm g,\quad \bm p^+=\bm p+\bm v\Delta t+\tfrac12\bm a\Delta t^2,\quad
+\bm v^+=\bm v+\bm a\Delta t,\quad \bm q^+=\bm q\otimes\Exp\big((\tilde{\bm\omega}-\bm b_g)\Delta t\big),
+\label{eq:prop}
+\end{equation}
+and the error covariance propagates as $P^+=FPF^{\top}+Q$ with $F=I+A\Delta t$. Here $A$ has the blocks
+$\partial\delta\dot{\bm p}/\partial\delta\bm v=I$, $\partial\delta\dot{\bm v}/\partial\delta\bm\theta=-R\skw{\tilde{\bm f}-\bm b_a}$,
+$\partial\delta\dot{\bm v}/\partial\delta\bm b_a=-R$,
+$\partial\delta\dot{\bm\theta}/\partial\delta\bm\theta=-\skw{\tilde{\bm\omega}-\bm b_g}$ and
+$\partial\delta\dot{\bm\theta}/\partial\delta\bm b_g=-I$.
+
+A measurement $\bm z=H\delta\bm x+\bm\nu$ with covariance $R_z$ has innovation $\bm y=\bm z-\hat{\bm z}$ and innovation
+covariance $S=HPH^{\top}+R_z$. It is fused only if it passes the $\chi^2$ gate
+\begin{equation}
+\bm y^{\top}S^{-1}\bm y\le\chi^2_m(0.997)\qquad(\chi^2_2(0.997)=-2\ln0.003=11.62),
+\label{eq:gate}
+\end{equation}
+with gain $K=PH^{\top}S^{-1}$, the Joseph update $P^+=(I-KH)P(I-KH)^{\top}+KR_zK^{\top}$, and injection of $K\bm y$
+into the nominal state. Vision fixes are horizontal: $H=[I_2\;0]$ on $\delta\bm p$, with the fix covariance of
+Eq.~\eqref{eq:bearing} or \eqref{eq:cov} plus the floor of Eq.~\eqref{eq:floor}. A sensor is isolated after five
+consecutive rejections.
+
+\paragraph{Map-tie floor.} Successive vision fixes share slowly varying errors: map registration, the camera model,
+and the truth itself. Treating them as independent collapses $P$ below that common error. The gate then rejects later
+good fixes, and the filter locks onto early, biased ones. We bound the horizontal position variance from below by
+congruence scaling, which preserves correlation coefficients:
+\begin{equation}
+P\leftarrow DPD,\qquad D=\operatorname{diag}(s_1,\dots,s_{15}),\quad
+s_j=\begin{cases}\sigma_m/\sqrt{P_{jj}}&j\in\{x,y\},\ P_{jj}<\sigma_m^2\\1&\text{otherwise.}\end{cases}
+\label{eq:maptie}
+\end{equation}
+This is the minimum a consider-state treatment of a common bias $\bm b\sim\mathcal N(0,\sigma_m^2I)$ would retain from
+vision alone. With $\sigma_m=10$\,m, taken from the calibration-fold start-at-truth floor, the LCAM replay improved from
+23.8\,m with a claimed $\sigma$ of 1.8\,m to 6.6\,m with NEES 1.6.
+
+\paragraph{Consistency.} For a horizontal error $\bm e$ and claimed covariance $\Sigma$,
+$\epsilon=\bm e^{\top}\Sigma^{-1}\bm e$ follows $\chi^2_2$ if the claim is honest (mean 2, median $2\ln2=1.39$). We
+report NEES as a median for single fixes, where heavy tails dominate the mean, and as a time-averaged mean for the
+filter.
+
+\section{Benchmark protocol}
+\label{sec:protocol}
+Each camera's frames are split into two interleaved folds. The camera model (Section~\ref{sec:camera}), the per-head
+floor (Eq.~\ref{eq:floor}) and any tuning use only the calibration fold, and scores come from the other fold; the
+folds are then swapped and pooled. \emph{Single-frame} trials draw a prior $\bm C_0=\bm C^\star+\bm\delta$ with
+$\bm\delta\sim\mathcal N(0,\operatorname{diag}(150^2,150^2,10^2))$\,m$^2$ and report the horizontal error
+$e=\lVert\hat{\bm C}_{xy}-\bm C^\star_{xy}\rVert$, the fix rate, the \emph{confident-wrong} rate
+($e>50$\,m and $e>3\sigma_{\max}$), and NEES. \emph{Sequence} trials replay the truth trajectory: specific force is
+derived from the SPICE velocity with bias and noise, and Doppler velocity (below 4\,km) and the altimeter are modelled
+from truth. Only the vision is real, and the frames enter at their timestamps.
+
+\paragraph{Resolution of the benchmark.} Started at the SPICE-true pose, the LCAM pose solver still converges a median
+12.3\,m away on the calibration fold. A constant time offset does not explain this (the best offset, $+0.1$\,s, gives
+11.8\,m), and the residuals mostly lie along the velocity direction with random sign. This floor combines truth
+reconstruction error, the descent-stage-to-camera lever arm, map registration and residual camera-model error.
+Differences between methods smaller than about 10\,m are below what this benchmark resolves.
+
+\section{Results}
+\subsection{Single-frame fixes}
+Table~\ref{tab:heads} and Fig.~\ref{fig:heads} compare the vision heads on held-out LCAM frames. The initial approach
+cross-correlates a north-up nadir crop with the frame and reads a 2-D shift. It reaches 844\,m median, or 243\,m with a
+CLAY-feature lock, which is worse than the 150\,m prior. Direct 6-DoF alignment in the camera frame reaches 18.9\,m, with
+62\,\% of fixes within 25\,m and 11\,m median between 0.5 and 1.5\,km AGL. Off-the-shelf matchers used zero-shot fire more
+often (91--92\,\%) but are less accurate (27--31\,m).
+
+\begin{table}[t]\centering\small
+\caption{Single-frame fixes on held-out LCAM frames, 150\,m prior, 2 folds $\times$ 3 seeds. Errors in metres; rates in
+percent; NEES$_{50}$ is the median NEES (ideal 1.39).}
+\label{tab:heads}
+\input{tables/tab_heads_lcam.tex}
+\end{table}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_heads.png}
+\caption{(a) Cumulative distribution of single-frame errors on held-out LCAM frames. Curves saturate at each head's fix
+rate. (b) Median error by altitude for direct alignment, SIFT, LoFTR and the nadir 2-D baseline with a CLAY lock.}
+\label{fig:heads}
+\end{figure}
+
+\subsection{Three cameras, two sites}
+Table~\ref{tab:sites} and Fig.~\ref{fig:sites} extend the comparison to the Down-Look camera and MARDI. The best head
+depends on the camera. Direct alignment wins on the wide-field LCAM. On the narrow-field ($35^\circ$) Down-Look camera,
+rotation and translation are poorly separable, and the hazy frames give weak gradients; there feature matching wins,
+reaching 5--6\,m below 500\,m. On MARDI, LoFTR gives 4\,m below 500\,m and 6\,m between 0.5 and 1.5\,km. Above 4\,km
+every method degrades: the footprint leaves the high-resolution map and the ground pixel exceeds 20\,m.
+
+\begin{table}[t]\centering\small
+\caption{Held-out single-frame median error (m) by altitude band (km AGL) for the three cameras.}
+\label{tab:sites}
+\input{tables/tab_sites.tex}
+\end{table}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_sites.png}
+\caption{Median single-frame error by altitude for each camera and head.}
+\label{fig:sites}
+\end{figure}
+
+\subsection{Navigation with real vision}
+Table~\ref{tab:ins} and Fig.~\ref{fig:ins} replay each descent through the navigator. With the camera-appropriate head,
+the terminal error is 6.6\,m (LCAM), 4.9\,m (Down-Look) and 4.1\,m (MARDI). Without vision it is 150, 137 and 58\,m.
+Time-averaged NEES is 1.6, 2.8 and 0.2: consistent to conservative. Two failure cases show what the gate can and cannot
+do. The 2-D baseline's large but honest covariances keep it from diverging, yet it ends worse than no vision. On the
+Down-Look camera the direct aligner produces small claimed covariances on wrong fixes; these pass the gate and drive
+the filter to 185\,m with NEES 287. A head must be chosen, and its floor fitted, per camera.
+
+\begin{table}[t]\centering\small
+\caption{Replay of the real descents through the inertial navigator (median of 3--5 seeds; 150\,m initial error).
+Errors in metres; NEES is the time-averaged mean below 2\,km (ideal 2).}
+\label{tab:ins}
+\input{tables/tab_ins.tex}
+\end{table}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_ins.png}
+\caption{Horizontal navigation error against altitude for the three real descents (median and range over five seeds),
+with real vision fixes and with inertial, Doppler and altimeter aiding only. The LCAM curve uses the LCN variant of
+direct alignment; Table~\ref{tab:ins} reports the gradient variant selected by the single-frame benchmark.}
+\label{fig:ins}
+\end{figure}
+
+\subsection{Landing statistics}
+A 1000-trial powered-descent Monte-Carlo (guidance, propulsion, dispersions, FDIR) shows how strongly the landing ellipse
+depends on the vision error model (Table~\ref{tab:mc}, Fig.~\ref{fig:mc}). A Gaussian $\sigma\approx2$\,m assumption gives
+P50/P99 miss of 0.9/21.6\,m. Resampling the real single-frame outcomes by altitude, with a per-trial common bias
+$\bm b\sim\mathcal N(0,\sigma_b^2I)$ and the independent part shrunk so that $\mathbb E\lVert\bm e\rVert^2$ is preserved,
+\begin{equation}
+\bm e_k=\bm b+\lVert\bm\epsilon_k\rVert\,\hat{\bm\phi}_k,\qquad
+\lVert\bm\epsilon_k\rVert^2=\max\!\big(\lVert\bm e_k^{\mathrm{row}}\rVert^2-2\sigma_b^2,\,0\big),
+\label{eq:mcbias}
+\end{equation}
+gives 9.3/37.4\,m with 99.1\,\% of landings within 50\,m and NEES 2.1. The 2-D baseline's real fixes give 13.3/107.6\,m and
+93.4\,\%.
+
+\begin{table}[t]\centering\small
+\caption{Monte-Carlo landing (1000 trials): success (within 50\,m, soft touchdown), miss percentiles (m), and filter
+NEES at touchdown.}
+\label{tab:mc}
+\input{tables/tab_mc.tex}
+\end{table}
+
+\begin{figure}[t]\centering
+\includegraphics[width=0.6\linewidth]{figs/fig_montecarlo.png}
+\caption{Distribution of landing miss for four vision error models (success rates in the legend).}
+\label{fig:mc}
+\end{figure}
+
+\subsection{Where a foundation model helps}
+\label{sec:fmroles}
+\paragraph{Dense alignment.} We projected FM patch tokens onto eight principal components fitted on the calibration
+fold, upsampled them to image resolution, and gave them to the pose solver alone or stacked with LCN
+(Table~\ref{tab:fmpose}). Every variant was worse than LCN alone. The 14\,px token grid is too coarse for a metric
+fix, and stacking dilutes the precise channel. A dense adapter trained on synthetically re-lit renders of the Jezero
+map (no real descent frames) also did not transfer.
+
+\begin{table}[t]\centering\small
+\caption{FM tokens as alignment channels (held-out LCAM frames, pooled folds).}
+\label{tab:fmpose}
+\input{tables/tab_fm_pose.tex}
+\end{table}
+
+\paragraph{Acquisition at kilometre scale.} With priors of 1, 3 and 8\,km, the live frame is rectified onto a north-up
+ground grid using only attitude and altitude. For a ground offset $(E,N)$ from the nadir point at height $h$ below the
+camera, the sampled pixel is $\pi\big(R_{wc}^{\top}(E,N,-h)^{\top}\big)$. Two coarse methods are then compared. The
+first is FFT-based masked normalised cross-correlation against the onboard orthoimage,
+\begin{equation}
+\operatorname{NCC}(\bm s)=\frac{\sum_{\bm x}M(\bm x)\tilde T(\bm x)S(\bm x+\bm s)}
+{\lVert M\tilde T\rVert\sqrt{\sum_{\bm x}M(\bm x)S^2(\bm x+\bm s)-\big(\sum_{\bm x}M(\bm x)S(\bm x+\bm s)\big)^2/\sum M}},
+\label{eq:ncc}
+\end{equation}
+where $\tilde T$ is the template made zero-mean under its mask $M$ (four FFT correlations). The second is embedding
+retrieval against a precomputed tile database by cosine similarity. Both are followed by the same pose refinement
+(Table~\ref{tab:acq}, Fig.~\ref{fig:fm}c). Correlation and FM retrieval tie in accuracy (22--26\,m final medians,
+59--68\,\% within 50\,m). A retrieval head fine-tuned on orbital data alone (GeM pooling \cite{radenovic2019gem}, a
+256-d projection and InfoNCE with neighbouring tiles as negatives) keeps that accuracy after compression to PCA-128 and
+int8, that is 128\,B per tile. The raw FM embedding does not survive the same compression. When the prior is wide but
+the camera is low, every coarse method fails (Table~\ref{tab:wide}). The nominal descent avoids that state because
+earlier fixes keep the prior tight.
+
+\begin{table}[t]\centering\small
+\caption{km-scale acquisition on 44 real LCAM frames (1--7\,km AGL), followed by pose refinement.}
+\label{tab:acq}
+\input{tables/tab_acq.tex}
+\end{table}
+
+\begin{table}[t]\centering\small
+\caption{Coarse stage under a 600\,m prior (all LCAM frames).}
+\label{tab:wide}
+\input{tables/tab_wide.tex}
+\end{table}
+
+\paragraph{Cost.} A ViT-L/14 forward pass at $518^2$ costs
+\begin{equation}
+\mathrm{FLOPs}\approx2\Big[L\big(12Td^2+2T^2d\big)+T\,p^2c\,d\Big]
+\label{eq:flops}
+\end{equation}
+with $L=24$, $d=1024$, $T=37^2+5$, $p=14$ and $c=3$, about $1.0\times10^{12}$ (29\,ms in bf16 on the development GPU).
+Direct alignment costs about 0.1\,GFLOP per fix and correlation 0.4--2.8\,GFLOP. The storage advantage of compressed
+embeddings is real (Fig.~\ref{fig:storage}a), but onboard it is bought with roughly 600 times more compute per query,
+unless the encoder is distilled to the 1--5\,GFLOP class.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_storage.png}
+\caption{(a) Onboard data for a 20$\times$20\,km site per altitude band (measured). (b) Whole-planet coverage for 128-byte
+tile embeddings against image maps at several resolutions (analytic, $A_{\mathrm{Mars}}=1.448\times10^{14}$\,m$^2$).}
+\label{fig:storage}
+\end{figure}
+
+\section{Embeddings as a memory that travels between missions}
+\label{sec:embeddings}
+The measurements above confine an FM to a narrow role in today's metric pipeline. They also identify where embeddings
+have a structural advantage: in being \emph{written} by spacecraft, \emph{carried} by them, and \emph{reused} by the
+next one, without a human team producing ortho-mosaics and terrain models in between.
+
+\paragraph{Coverage per byte.} A map of area $A$ tiled at side $s$ with $B$ bytes per tile occupies $AB/s^2$. For Mars
+with $B=128$\,B this is 18.5\,GB at $s=1$\,km and 0.74\,GB at $s=5$\,km. An 8-bit image map is $A/g^2$ bytes at ground
+sample $g$: 362\,GB at 20\,m and 14.5\,GB at 100\,m (Fig.~\ref{fig:storage}b). Because the embedding of a 1\,km tile
+summarises the texture of the 5\,m source imagery, the comparison is not between equal information. It is between a
+planet-wide coarse index that fits in onboard memory and an image map that does not.
+
+\paragraph{Bandwidth.} A descent frame compresses to roughly $10^5$--$10^6$\,B; its embedding is $10^2$\,B. A vehicle that
+returns embeddings of everything it saw gives later vehicles a geo-referenced index at a $10^3$--$10^4$ smaller cost in
+downlink or relay bandwidth.
+
+\paragraph{Same-modal reuse.} The hardest step in this work is cross-modal: descent view against orbital map. Same-modal
+retrieval is much easier for the same model (96--99\,\% same-modal R@1 against 24--35\,\% cross-modal R@1 at $C=10$).
+Embeddings written by a descent camera and read by the next descent camera turn the hard problem into the easy one.
+
+\paragraph{Recursive map update without a ground loop.} Let tile $j$ hold a mean descriptor $\bm\mu_j$ with per-dimension
+variance $\bm\Pi_j$. A new observation $\bm e$, taken with position uncertainty $\Sigma$, contributes to nearby tiles
+with weight $w_j\propto\mathcal N(\bm x_j;\hat{\bm x},\Sigma)$ (normalised over tiles), and each tile is updated in the
+Kalman form
+\begin{equation}
+\bm K_j=\frac{w_j\bm\Pi_j}{w_j\bm\Pi_j+\bm R_e},\qquad \bm\mu_j\leftarrow\bm\mu_j+\bm K_j\odot(\bm e-\bm\mu_j),
+\qquad \bm\Pi_j\leftarrow(1-\bm K_j)\odot\bm\Pi_j+\bm Q_{\mathrm{drift}},
+\label{eq:mapupdate}
+\end{equation}
+where $\bm R_e$ is the descriptor noise of one observation and $\bm Q_{\mathrm{drift}}$ admits slow change such as dust,
+frost and new craters. Over epochs and sun angles the tile descriptor converges to an illumination-averaged
+representation, the property the cross-modal problem lacks. The same statistics give a novelty test:
+\begin{equation}
+d_j^2=(\bm e-\bm\mu_j)^{\top}\operatorname{diag}(\bm\Pi_j+\bm R_e)^{-1}(\bm e-\bm\mu_j)>\chi^2_{D}(1-\alpha)
+\label{eq:novelty}
+\end{equation}
+flags observations unlike the stored map. That serves as a cue for change detection, for targeting, and for choosing
+what to send home.
+
+\paragraph{Beyond Mars.} The argument does not depend on Mars. Lunar landers can draw on LRO imagery; Titan's
+Dragonfly \cite{lorenz2018dragonfly} will fly repeatedly over terrain no orbiter has imaged at landing-scale
+resolution through the haze; small-body missions already navigate by rendered natural features \cite{olds2022nft}.
+Wherever the orbital map is incomplete, the light-time is long, or no team is available to rebuild maps between visits,
+a compact, self-updating embedding index is the memory one vehicle can leave for the next. The condition, which this
+work makes measurable, is that the encoder be trained for retrieval under cross-sensor change and compression, and
+that metric navigation remain anchored in explicit geometry.
+
+\section{Next step: a dense, real-supervised foundation model}
+\label{sec:next}
+The findings point to one model with two outputs: a dense matcher with about 4\,px stride for the metric fix, and a
+compressible retrieval descriptor for acquisition and mission-to-mission maps. Both are trained on \emph{real}
+descent-to-map correspondences. The real descents give supervision without annotation. For a frame with refined true
+pose $(\tilde R,\tilde{\bm C})$, render the map at a perturbed pose $(R',\bm C')$ and project each reference point into
+the live frame:
+\begin{equation}
+u^\ell=\pi\big(\tilde R^{\top}(\bm X(u^r)-\tilde{\bm C})\big),
+\label{eq:gtflow}
+\end{equation}
+giving about $10^4$ correspondences per pair. The backbone is the Mars FM (initialised, not trained from scratch,
+because the Mars corpus is orders of magnitude smaller than the pre-training data of the Earth model). A coarse head
+computes dual-softmax probabilities on the $37{\times}37$ token grid,
+\begin{equation}
+P_{ij}=\operatorname{softmax}_i\!\Big(\frac{\langle\bm f^\ell_i,\bm f^r_j\rangle}{\tau}\Big)\operatorname{softmax}_j\!\Big(\frac{\langle\bm f^\ell_i,\bm f^r_j\rangle}{\tau}\Big),\qquad
+\mathcal L_c=-\frac{1}{|\mathcal M|}\sum_{(i,j)\in\mathcal M}\log P_{ij},
+\label{eq:dualsoftmax}
+\end{equation}
+and a fine branch (a CNN stem fused with upsampled tokens at stride 4) refines each match by a soft-argmax over a
+$7\times7$ window. Its loss is InfoNCE plus a heteroscedastic regression term
+$\lVert\hat u-u^\star\rVert^2/\sigma^2+\log\sigma^2$ that calibrates per-match uncertainty. The evaluation is site
+hold-out: train on Jezero (LCAM and Down-Look) and test on Gale (MARDI), and the reverse. A component is adopted only
+if it beats the best existing head on the held-out site, in metres, in replay, and in NEES.
+
+\section{Discussion and limitations}
+Three lessons ran through the programme. First, evaluation decides: small galleries saturated, synthetic tests were
+optimistic, and region-level scores hid metre-level failure. Second, geometry carries the metric fix. The largest
+single improvement came from correcting the map scale, the time base and the camera frame, not from a better
+representation. Third, honest uncertainty is a performance feature: the map-tie floor improved accuracy as well as
+consistency.
+
+The limitations are concrete. There are two sites and one descent per camera. The inertial, Doppler and altimeter data
+are modelled from truth. The benchmark resolves about 10\,m. The LCAM camera model carries a known 5\,\% focal-length
+residual. Coverage above 4\,km is limited by the high-resolution maps. Nothing here has run on flight hardware.
+
+\section{Conclusion}
+Real descent imagery, SPICE truth and calibrated cameras turn TRN claims into measurements. On three cameras and two
+sites, explicit camera geometry with an honest inertial filter reaches 4--7\,m terminal error, against 58--150\,m without
+vision. Foundation models earn their place as compact, reusable, self-updating maps for acquisition and mission-to-mission
+memory, provided they are trained for that job. The dense, real-supervised model of Section~\ref{sec:next} is the next
+step.
+
+\paragraph{Reproducibility.} Every number in the tables is generated from a results registry that records the code
+commit, configuration, artifact hashes and host for each run. Figures are generated from the stored per-trial outputs.
+The demonstration videos replay the three real descents through the navigator, with the real frame and the map rendered
+at the navigator's estimate side by side (Fig.~\ref{fig:demo}).
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_demo.png}
+\caption{A frame of the navigation demonstration (Perseverance Down-Look camera, Jezero): the real frame and the map
+rendered at the navigator's estimate, the trajectory with accepted and rejected fixes, the 3$\sigma$ ellipse, error
+against altitude with and without vision, and claimed uncertainty against actual error.}
+\label{fig:demo}
+\end{figure}
+
+\small
+\begin{thebibliography}{99}
+\bibitem{acton1996spice} C.~Acton, ``Ancillary data services of NASA's Navigation and Ancillary Information Facility,'' \emph{Planetary and Space Science}, 44(1), 1996.
+\bibitem{arandjelovic2016netvlad} R.~Arandjelovi\'c, P.~Gronat, A.~Torii, T.~Pajdla, J.~Sivic, ``NetVLAD: CNN architecture for weakly supervised place recognition,'' \emph{CVPR}, 2016.
+\bibitem{barshalom2001} Y.~Bar-Shalom, X.~R.~Li, T.~Kirubarajan, \emph{Estimation with Applications to Tracking and Navigation}, Wiley, 2001.
+\bibitem{caron2021dino} M.~Caron \emph{et al.}, ``Emerging properties in self-supervised vision transformers,'' \emph{ICCV}, 2021.
+\bibitem{chengansar2005} Y.~Cheng, A.~Ansar, ``Landmark based position estimation for pinpoint landing on Mars,'' \emph{ICRA}, 2005.
+\bibitem{clay2024} Clay Foundation, ``Clay Foundation Model v1.5,'' 2024.
+\bibitem{darcet2024registers} T.~Darcet, M.~Oquab, J.~Mairal, P.~Bojanowski, ``Vision transformers need registers,'' \emph{ICLR}, 2024.
+\bibitem{dickson2018murraylab} J.~Dickson \emph{et al.}, ``A global, blended CTX mosaic of Mars,'' \emph{Lunar and Planetary Science Conference}, 2018.
+\bibitem{edstedt2024roma} J.~Edstedt \emph{et al.}, ``RoMa: Robust dense feature matching,'' \emph{CVPR}, 2024.
+\bibitem{fischler1981ransac} M.~Fischler, R.~Bolles, ``Random sample consensus,'' \emph{Communications of the ACM}, 24(6), 1981.
+\bibitem{hapke1981} B.~Hapke, ``Bidirectional reflectance spectroscopy 1. Theory,'' \emph{JGR}, 86(B4), 1981.
+\bibitem{huber1964} P.~Huber, ``Robust estimation of a location parameter,'' \emph{Annals of Mathematical Statistics}, 35(1), 1964.
+\bibitem{jegou2011pq} H.~J\'egou, M.~Douze, C.~Schmid, ``Product quantization for nearest neighbor search,'' \emph{IEEE TPAMI}, 33(1), 2011.
+\bibitem{johnson2017lvs} A.~Johnson \emph{et al.}, ``The Lander Vision System for Mars 2020 entry descent and landing,'' \emph{AAS Guidance and Control Conference}, 2017.
+\bibitem{johnson2022lvs} A.~Johnson \emph{et al.}, ``Mars 2020 Lander Vision System flight performance,'' \emph{AIAA SciTech Forum}, 2022.
+\bibitem{lindenberger2023lightglue} P.~Lindenberger, P.-E.~Sarlin, M.~Pollefeys, ``LightGlue: Local feature matching at light speed,'' \emph{ICCV}, 2023.
+\bibitem{lorenz2018dragonfly} R.~Lorenz \emph{et al.}, ``Dragonfly: A rotorcraft lander concept for scientific exploration at Titan,'' \emph{Johns Hopkins APL Technical Digest}, 34(3), 2018.
+\bibitem{lowe2004sift} D.~Lowe, ``Distinctive image features from scale-invariant keypoints,'' \emph{IJCV}, 60(2), 2004.
+\bibitem{malin2017mardi} M.~Malin \emph{et al.}, ``The Mars Science Laboratory (MSL) Mast cameras and Descent imager: Investigation and instrument descriptions,'' \emph{Earth and Space Science}, 4, 2017.
+\bibitem{marquardt1963} D.~Marquardt, ``An algorithm for least-squares estimation of nonlinear parameters,'' \emph{SIAM J. Applied Mathematics}, 11(2), 1963.
+\bibitem{mcewen2007hirise} A.~McEwen \emph{et al.}, ``Mars Reconnaissance Orbiter's High Resolution Imaging Science Experiment (HiRISE),'' \emph{JGR}, 112, 2007.
+\bibitem{mourikis2009} A.~Mourikis \emph{et al.}, ``Vision-aided inertial navigation for spacecraft entry, descent, and landing,'' \emph{IEEE Transactions on Robotics}, 25(2), 2009.
+\bibitem{olds2022nft} R.~Olds \emph{et al.}, ``The use of digital terrain models for natural feature tracking at asteroid Bennu,'' \emph{Planetary Science Journal}, 3, 2022.
+\bibitem{oquab2023dinov2} M.~Oquab \emph{et al.}, ``DINOv2: Learning robust visual features without supervision,'' \emph{TMLR}, 2024.
+\bibitem{radenovic2019gem} F.~Radenovi\'c, G.~Tolias, O.~Chum, ``Fine-tuning CNN image retrieval with no human annotation,'' \emph{IEEE TPAMI}, 41(7), 2019.
+\bibitem{sablayrolles2019koleo} A.~Sablayrolles, M.~Douze, C.~Schmid, H.~J\'egou, ``Spreading vectors for similarity search,'' \emph{ICLR}, 2019.
+\bibitem{sola2017eskf} J.~Sol\`a, ``Quaternion kinematics for the error-state Kalman filter,'' arXiv:1711.02508, 2017.
+\bibitem{sun2021loftr} J.~Sun, Z.~Shen, Y.~Wang, H.~Bao, X.~Zhou, ``LoFTR: Detector-free local feature matching with transformers,'' \emph{CVPR}, 2021.
+\bibitem{tyszkiewicz2020disk} M.~Tyszkiewicz, P.~Fua, E.~Trulls, ``DISK: Learning local features with policy gradient,'' \emph{NeurIPS}, 2020.
+\bibitem{yakimovsky1978cahv} Y.~Yakimovsky, R.~Cunningham, ``A system for extracting three-dimensional measurements from a stereo pair of TV cameras,'' \emph{Computer Graphics and Image Processing}, 7(2), 1978.
+\bibitem{zhou2022ibot} J.~Zhou \emph{et al.}, ``iBOT: Image BERT pre-training with online tokenizer,'' \emph{ICLR}, 2022.
+\end{thebibliography}
+\end{document}

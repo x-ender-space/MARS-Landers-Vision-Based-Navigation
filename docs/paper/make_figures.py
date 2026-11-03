@@ -1,0 +1,377 @@
+#!/usr/bin/env python
+"""Figures for the paper. Run on the DGX (data + matplotlib there):
+    source marstrn_v2.env && python docs/paper/make_figures.py
+Every figure is computed from stored result files / re-rendered from data; the only transcribed
+numbers are (i) the FM-adaptation evaluation tables (from the adaptation runs' logs) and (ii) the
+MARDI time-offset sweep (from diag_time_offset_site.py output), both stated in the captions."""
+import json
+import os
+import sys
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+V2 = "/mnt/mars-trn/v2"
+CODE = "/mnt/mars-trn/code/velarya_v2"
+OUT = f"{CODE}/docs/paper/figs"
+os.makedirs(OUT, exist_ok=True)
+sys.path.insert(0, f"{CODE}/scripts/v2")
+
+INK, MUTED, GRID = "#22252b", "#6b7079", "#d9dbe0"
+PAL = {"pose": "#b5562b", "pose2": "#d99060", "sift": "#2f6f8f", "loftr": "#4d8f5a", "roma": "#8a6fb0",
+       "lightglue": "#7a8f2f", "zncc": "#9a9a9a", "nadir": "#5a5a5a", "nadirclay": "#3a3a3a", "none": "#9aa0a8",
+       "vision": "#b5562b", "fm": "#6a4fa0", "clay": "#3f7f9f", "corr": "#2f6f8f"}
+plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": INK,
+                     "xtick.color": INK, "ytick.color": INK, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
+                     "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False, "savefig.dpi": 220,
+                     "savefig.bbox": "tight"})
+
+
+def save(fig, name):
+    fig.savefig(f"{OUT}/{name}.png")
+    plt.close(fig)
+    print("wrote", name, flush=True)
+
+
+def rows_of(path, key):
+    return json.load(open(path))[key]
+
+
+def errs(rows):
+    return np.array([r["err_h"] for r in rows if r["status"] == "fix"], float)
+
+
+# ---------------------------------------------------------------- fig: pipeline
+def fig_pipeline():
+    fig, ax = plt.subplots(figsize=(7.2, 2.6))
+    ax.axis("off")
+    boxes = [
+        (0.02, 0.55, "Descent frame\n(real camera)"), (0.02, 0.10, "IMU · Doppler\n· altimeter"),
+        (0.22, 0.55, "Camera model\n(calibrated)"), (0.42, 0.78, "Map render at\nprior pose"),
+        (0.42, 0.32, "Acquisition\n(retrieval / corr.)"), (0.62, 0.55, "Vision head\n(align · match)"),
+        (0.80, 0.55, "χ² gate\n+ FDIR"), (0.80, 0.10, "Error-state\nINS"),
+    ]
+    for x, y, t in boxes:
+        ax.add_patch(plt.Rectangle((x, y), 0.16, 0.2, fc="#f3efe9", ec=MUTED, lw=0.8))
+        ax.text(x + 0.08, y + 0.1, t, ha="center", va="center", fontsize=7.5, color=INK)
+    arrows = [((0.18, 0.65), (0.22, 0.65)), ((0.38, 0.65), (0.62, 0.65)), ((0.50, 0.78), (0.64, 0.75)),
+              ((0.50, 0.52), (0.64, 0.57)), ((0.78, 0.65), (0.80, 0.65)), ((0.88, 0.55), (0.88, 0.30)),
+              ((0.18, 0.20), (0.80, 0.20)), ((0.86, 0.30), (0.50, 0.42)), ((0.84, 0.30), (0.50, 0.98))]
+    for a, b in arrows:
+        ax.annotate("", b, a, arrowprops=dict(arrowstyle="-|>", color=MUTED, lw=0.8))
+    ax.text(0.5, -0.04, "prior (position, covariance) feeds the reference render and the acquisition window",
+            ha="center", fontsize=7, color=MUTED, transform=ax.transAxes)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    save(fig, "fig_pipeline")
+
+
+# ---------------------------------------------------------------- fig: geometry (real vs renders at truth)
+def fig_geometry():
+    from velarya.bench.m2020 import load_m2020_sequence
+    from velarya.bench.sites import load_site_sequence
+    from velarya.geometry.terrain import render_view
+    from velarya.runtime.vision import NadirTranslationHead, _crop_for_view  # noqa: F401
+    from run_lvs_benchmark import calib_from_dict
+    from scipy.ndimage import zoom
+
+    def u8(x):
+        x = np.nan_to_num(x, nan=float(np.nanmean(x)))
+        v = x[x > 0.02] if (x > 0.02).mean() > 0.2 else x
+        lo, hi = np.percentile(v, [1, 99])
+        return np.clip((x - lo) / max(hi - lo, 1e-6), 0, 1)
+
+    cases = [("lvs", "Jezero · LCAM", 0.5), ("m2020_rdcam", "Jezero · Down-Look", 0.6), ("msl_mardi", "Gale · MARDI", 0.15)]
+    fig, axs = plt.subplots(3, 3, figsize=(7.2, 6.4))
+    for r, (site, lab, frac) in enumerate(cases):
+        if site == "lvs":
+            seq = load_m2020_sequence(sclk_fraction="decimal", width=512)
+            cal = json.load(open(f"{V2}/results/heads_summary.json"))["calibs"]
+        else:
+            kw = {"m2020_rdcam": dict(att_latency_s=0.057), "msl_mardi": dict(time_offset_s=-2.9)}[site]
+            seq = load_site_sequence(site, width=512, **kw)
+            cal = json.load(open(f"{V2}/results_sites/{site}_heads.json"))["calibs"]
+        c = calib_from_dict(cal["0"])
+        cam = c.camera(512)
+        seq.camera = cam
+        cand = [i for i, f in enumerate(seq.frames) if (1200 if site != "msl_mardi" else 600) < f.agl < 3000]
+        f = seq.frames[cand[int(len(cand) * frac)]]
+        R = c.attitude(f.R_wc_nav)
+        live = c.image(f.image, cam)
+        sub = _crop_for_view(seq.terrain, cam, R, f.C_true, 0.0)
+        ren = render_view(sub, cam, R, f.C_true).image
+        # naive nadir, north-up crop at truth (equirectangular-style square footprint), for contrast
+        half = (f.agl) * (cam.cx + 0.5) / cam.fx
+        sq = seq.terrain.crop(f.C_true[0], f.C_true[1], half, 2 * half / 512)
+        nad = zoom(sq.ortho, 512 / sq.ortho.shape[0], order=1)[:512, :512]
+        for k, (im, t) in enumerate([(live, "real frame"), (nad, "nadir north-up crop at truth"),
+                                     (ren, "camera-frame render at truth")]):
+            ax = axs[r, k]
+            ax.imshow(u8(im) if site != "msl_mardi" or k != 0 else _enh(im), cmap="gray")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.grid(False)
+            if r == 0:
+                ax.set_title(t, fontsize=8.5, color=INK)
+        axs[r, 0].set_ylabel(f"{lab}\nAGL {f.agl:.0f} m", fontsize=8.5)
+    fig.tight_layout()
+    save(fig, "fig_geometry")
+
+
+def _enh(x):
+    from velarya.head_a.features import lcn
+
+    v = x > 0.02
+    y = lcn(np.where(v, x, np.nan), sigma=24.0)
+    y = np.clip(0.5 + 0.18 * y, 0, 1)
+    y[~v] = 0
+    return y
+
+
+# ---------------------------------------------------------------- fig: time bases
+def fig_timing():
+    import spiceypy as sp
+
+    from velarya.bench.m2020 import load_spice, M2020Paths
+
+    load_spice(M2020Paths())
+    files = sorted(os.listdir("/mnt/mars-trn/corpus/raw/m2020_lcam"))
+    dec, tic = [], []
+    for fn in files:
+        b = fn.split("_")
+        sec, frac = int(b[2]), b[3][:3]
+        tic.append(sp.scs2e(-168, f"{sec}.{frac}"))
+        dec.append(sp.scs2e(-168, f"{sec}.{int(round(int(frac) / 1000 * 65536))}"))
+    dec, tic = np.sort(dec), np.sort(tic)
+    fig, axs = plt.subplots(1, 2, figsize=(7.2, 2.5))
+    n = 30
+    axs[0].plot(np.diff(tic)[:n], "o-", ms=3, color=PAL["none"], label="fraction read as 1/65536 ticks")
+    axs[0].plot(np.diff(dec)[:n], "o-", ms=3, color=PAL["pose"], label="fraction read as decimal seconds")
+    axs[0].set_xlabel("frame index")
+    axs[0].set_ylabel("inter-frame interval (s)")
+    axs[0].legend(fontsize=7)
+    axs[0].set_title("(a) LCAM frame cadence", fontsize=9)
+    dt = [-4, -3.6, -3.4, -3.2, -3, -2.8, -2.6, -2.4, -2, -1, 0, 1, 2, 3, 4]
+    sc = [0.176, 0.215, 0.237, 0.288, 0.321, 0.326, 0.285, 0.269, 0.212, 0.118, 0.094, 0.080, 0.084, 0.076, 0.077]
+    axs[1].plot(dt, sc, "o-", ms=3, color=PAL["loftr"])
+    axs[1].axvline(-2.9, color=MUTED, ls="--", lw=0.8)
+    axs[1].set_xlabel("image-time offset Δt (s)")
+    axs[1].set_ylabel("real–render agreement")
+    axs[1].set_title("(b) MARDI image-time offset", fontsize=9)
+    fig.tight_layout()
+    save(fig, "fig_timing")
+
+
+# ---------------------------------------------------------------- fig: single-frame heads (LCAM)
+def fig_heads():
+    R = json.load(open(f"{V2}/results/heads_rows.json"))
+    names = [("pose_lcn", "direct alignment (LCN)", PAL["pose"]), ("pose_grad", "direct alignment (grad.)", PAL["pose2"]),
+             ("match_sift", "SIFT", PAL["sift"]), ("match_lightglue", "LightGlue", PAL["lightglue"]),
+             ("match_loftr", "LoFTR", PAL["loftr"]), ("match_roma", "RoMa", PAL["roma"]),
+             ("nadir_v1_clay", "nadir 2-D shift + CLAY lock", PAL["nadirclay"]), ("nadir_v1", "nadir 2-D shift", PAL["nadir"])]
+    fig, axs = plt.subplots(1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.15, 1]})
+    xs = np.logspace(0, 3.6, 300)
+    for k, lab, col in names:
+        rows = R[k]
+        e = errs(rows)
+        n = len(rows)
+        axs[0].plot(xs, [np.sum(e <= x) / n for x in xs], color=col, lw=1.4, label=lab)
+    axs[0].set_xscale("log")
+    axs[0].set_xlabel("horizontal error (m)")
+    axs[0].set_ylabel("fraction of trials with a fix ≤ error")
+    axs[0].set_title("(a) LCAM single-frame fixes, held-out frames", fontsize=9)
+    axs[0].legend(fontsize=6.3, loc="upper left")
+    bins = [(60, 500), (500, 1500), (1500, 4000), (4000, 15000)]
+    labs = ["0.06–0.5", "0.5–1.5", "1.5–4", "4–15"]
+    sel = [("pose_lcn", PAL["pose"]), ("match_sift", PAL["sift"]), ("match_loftr", PAL["loftr"]), ("nadir_v1_clay", PAL["nadirclay"])]
+    w = 0.2
+    for j, (k, col) in enumerate(sel):
+        med = []
+        for lo, hi in bins:
+            e = [r["err_h"] for r in R[k] if r["status"] == "fix" and lo <= r["agl"] < hi]
+            med.append(np.median(e) if e else np.nan)
+        axs[1].bar(np.arange(4) + (j - 1.5) * w, med, w, color=col)
+    axs[1].set_yscale("log")
+    axs[1].set_xticks(range(4))
+    axs[1].set_xticklabels(labs)
+    axs[1].set_xlabel("altitude above ground (km)")
+    axs[1].set_ylabel("median error (m)")
+    axs[1].set_title("(b) by altitude", fontsize=9)
+    fig.tight_layout()
+    save(fig, "fig_heads")
+
+
+# ---------------------------------------------------------------- fig: three cameras by altitude
+def fig_sites():
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.4), sharey=True)
+    bins = [(60, 500), (500, 1500), (1500, 4000), (4000, 15000)]
+    labs = ["0.06–0.5", "0.5–1.5", "1.5–4", "4–15"]
+    sets = [("LCAM (Jezero)", f"{V2}/results/heads_rows.json", [("pose_lcn", "direct", PAL["pose"]), ("match_sift", "SIFT", PAL["sift"]), ("match_loftr", "LoFTR", PAL["loftr"])]),
+            ("Down-Look (Jezero)", f"{V2}/results_sites/m2020_rdcam_rows.json", [("pose_lcn", "direct", PAL["pose"]), ("match_sift", "SIFT", PAL["sift"]), ("match_loftr", "LoFTR", PAL["loftr"])]),
+            ("MARDI (Gale)", f"{V2}/results_sites/msl_mardi_rows.json", [("pose_lcn", "direct", PAL["pose"]), ("match_loftr", "LoFTR", PAL["loftr"])])]
+    for ax, (title, path, heads) in zip(axs, sets):
+        R = json.load(open(path))
+        w = 0.8 / len(heads)
+        for j, (k, lab, col) in enumerate(heads):
+            med = []
+            for lo, hi in bins:
+                e = [r["err_h"] for r in R[k] if r["status"] == "fix" and lo <= r["agl"] < hi]
+                med.append(np.median(e) if e else np.nan)
+            ax.bar(np.arange(4) + (j - (len(heads) - 1) / 2) * w, med, w, color=col, label=lab)
+        ax.set_yscale("log")
+        ax.set_xticks(range(4))
+        ax.set_xticklabels(labs, fontsize=7)
+        ax.set_title(title, fontsize=9)
+        ax.set_xlabel("AGL (km)")
+    axs[0].set_ylabel("median single-frame error (m)")
+    axs[0].legend(fontsize=7)
+    fig.tight_layout()
+    save(fig, "fig_sites")
+
+
+# ---------------------------------------------------------------- fig: INS replay
+def fig_ins():
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.7), sharex=False)
+    for ax, (site, title) in zip(axs, [("lvs", "LCAM · Jezero · direct alignment"),
+                                       ("m2020_rdcam", "Down-Look · Jezero · SIFT"), ("msl_mardi", "MARDI · Gale · LoFTR")]):
+        T = json.load(open(f"{V2}/paper_data/tracks_{site}.json"))
+        for name, col in (("none", PAL["none"]), ("vision", PAL["vision"])):
+            curves = []
+            for tr in T[name]:
+                nav = [e for e in tr if "sigma_h" in e and e["agl"] > 0]
+                curves.append((np.array([e["agl"] for e in nav]), np.array([e["nav_err_h"] for e in nav])))
+            grid = np.linspace(min(c[0].min() for c in curves), max(c[0].max() for c in curves), 200)
+            ys = np.array([np.interp(grid, c[0][::-1], c[1][::-1]) for c in curves])
+            ax.fill_betweenx(grid, ys.min(0), ys.max(0), color=col, alpha=0.18, lw=0)
+            ax.plot(np.median(ys, 0), grid, color=col, lw=1.4, label="with real vision" if name == "vision" else "no vision")
+        ax.set_xscale("log")
+        ax.set_xlabel("horizontal error (m)")
+        ax.set_title(title, fontsize=8)
+        ax.set_ylim(0, None)
+    axs[0].set_ylabel("altitude above ground (m)")
+    axs[0].legend(fontsize=7)
+    fig.tight_layout()
+    save(fig, "fig_ins")
+
+
+# ---------------------------------------------------------------- fig: FM roles
+def fig_fm():
+    fig, axs = plt.subplots(1, 3, figsize=(7.4, 2.9), gridspec_kw={"width_ratios": [1.3, 1, 1]})
+    models = ["CLAY", "MAE", "DINO", "v2-core", "v2+iBOT", "RC"]
+    hard = [46.0, 4.2, 9.6, 62.5, 56.8, 64.5]
+    c10 = [35.1, np.nan, np.nan, 30.5, 24.0, 34.4]
+    x = np.arange(len(models))
+    axs[0].bar(x - 0.2, hard, 0.4, color=PAL["clay"], label="same-modal hard-aug R@1")
+    axs[0].bar(x + 0.2, c10, 0.4, color=PAL["fm"], label="cross-modal R@1, C=10")
+    axs[0].set_xticks(x)
+    axs[0].set_xticklabels(models, fontsize=6.5, rotation=30, ha="right")
+    axs[0].set_ylabel("%")
+    axs[0].set_ylim(0, 85)
+    axs[0].legend(fontsize=6.2, loc="upper left")
+    axs[0].set_title("(a) adaptation lineage (2000-tile gallery)", fontsize=8)
+    S = json.load(open(f"{V2}/results/fm_in_pose_summary.json"))
+    Sft = json.load(open(f"{V2}/results/fm_in_pose_ft_summary.json"))
+    base = json.load(open(f"{V2}/results/heads_summary.json"))["summary"]["pose_lcn"]
+    items = [("LCN", base), ("LCN+RC", S["pose_lcn_fmrc"]), ("LCN+CLAY", S["pose_lcn_fmclay"]),
+             ("LCN+RC-ft", Sft["pose_lcn_fmrc_ft"]), ("RC", S["pose_fmrc"]), ("CLAY", S["pose_fmclay"]), ("RC-ft", Sft["pose_fmrc_ft"])]
+    cols = [PAL["pose"]] + [PAL["fm"]] * 3 + ["#b9a5d6"] * 3
+    axs[1].barh([k for k, _ in items][::-1], [v["median_m"] for _, v in items][::-1], color=cols[::-1])
+    for yy, (_, v) in enumerate(items[::-1]):
+        axs[1].text(v["median_m"] * 1.03, yy, f"{v['median_m']:.0f}", va="center", fontsize=6.5, color=INK)
+    axs[1].set_xlim(0, 175)
+    axs[1].tick_params(axis="y", labelsize=7)
+    axs[1].set_xlabel("median single-frame error (m)")
+    axs[1].set_title("(b) FM tokens as alignment channels", fontsize=8)
+    A = json.load(open(f"{V2}/results/acquisition_v2_summary.json"))
+    meths = [("corr", "correlation", PAL["corr"]), ("retr_rc", "RC fp16", PAL["fm"]), ("retr_clay", "CLAY fp16", PAL["clay"]),
+             ("retr_rcft", "RC-ft fp16", PAL["pose"]), ("retr_rcft_q", "RC-ft int8-128", PAL["pose2"]), ("retr_rc_q", "RC int8-128", "#b9a5d6")]
+    for i, sg in enumerate([1000, 3000, 8000]):
+        for j, (k, lab, col) in enumerate(meths):
+            v = A["results"][f"{k}@{sg}"]["final_lt50"]
+            axs[2].bar(i + (j - 2.5) * 0.13, v * 100, 0.13, color=col, label=lab if i == 0 else None)
+    axs[2].set_xticks(range(3))
+    axs[2].set_xticklabels(["σ=1 km", "σ=3 km", "σ=8 km"], fontsize=7)
+    axs[2].set_ylabel("final fix within 50 m (%)")
+    axs[2].set_ylim(0, 100)
+    axs[2].legend(fontsize=5.6, ncol=2, loc="upper center")
+    axs[2].set_title("(c) km-scale acquisition", fontsize=8)
+    fig.tight_layout()
+    save(fig, "fig_fm")
+
+
+# ---------------------------------------------------------------- fig: storage/compute + embedding coverage
+def fig_storage():
+    A = json.load(open(f"{V2}/results/acquisition_v2_summary.json"))
+    fig, axs = plt.subplots(1, 2, figsize=(7.2, 2.6))
+    pr = A["products"]
+    bands = list(pr)
+    x = np.arange(len(bands))
+    axs[0].bar(x - 0.27, [pr[b]["map_MB"] for b in bands], 0.27, color=PAL["corr"], label="ortho map (uint8)")
+    axs[0].bar(x, [pr[b]["db_rc_fp16_MB"] for b in bands], 0.27, color=PAL["fm"], label="embeddings fp16 (1024-d)")
+    axs[0].bar(x + 0.27, [pr[b]["db_rcft_int8_MB"] for b in bands], 0.27, color=PAL["pose"], label="embeddings int8 (128 B)")
+    axs[0].set_yscale("log")
+    axs[0].set_xticks(x)
+    axs[0].set_xticklabels([b.replace("-", "–") + " m" for b in bands], fontsize=7)
+    axs[0].set_ylabel("onboard size, 20×20 km site (MB)")
+    axs[0].legend(fontsize=6.5)
+    axs[0].set_title("(a) per altitude band, measured", fontsize=8)
+    area = 1.448e14  # Mars surface (m²)
+    tile = np.logspace(2, 4, 50)  # tile side (m)
+    emb = area / tile**2 * 128 / 1e9
+    for gsd, ls in ((5, "-"), (20, "--"), (100, ":")):
+        axs[1].axhline(area / gsd**2 / 1e9, color=PAL["corr"], ls=ls, lw=1, label=f"image map {gsd} m/px")
+    axs[1].plot(tile, emb, color=PAL["pose"], lw=1.6, label="128-B embedding per tile")
+    axs[1].set_xscale("log")
+    axs[1].set_yscale("log")
+    axs[1].set_xlabel("embedding tile side (m)")
+    axs[1].set_ylabel("global Mars coverage (GB)")
+    axs[1].legend(fontsize=6.5)
+    axs[1].set_title("(b) whole-planet coverage, analytic", fontsize=8)
+    fig.tight_layout()
+    save(fig, "fig_storage")
+
+
+# ---------------------------------------------------------------- fig: Monte-Carlo
+def fig_mc():
+    M = json.load(open(f"{V2}/paper_data/montecarlo.json"))
+    fig, ax = plt.subplots(figsize=(3.6, 2.6))
+    lab = {"gaussian_assumption": ("Gaussian σ≈2 m assumption", PAL["none"]),
+           "real_independent": ("real fixes, independent", PAL["pose2"]),
+           "real_maptie": ("real fixes + map-tie bias", PAL["pose"]),
+           "real_nadir_baseline": ("real fixes, nadir 2-D baseline", PAL["nadir"])}
+    xs = np.logspace(-1, 2.6, 300)
+    for k, (l, col) in lab.items():
+        m = np.array([r["miss"] for r in M[k]])
+        succ = np.mean([r["success"] for r in M[k]])
+        ax.plot(xs, [np.mean(m <= x) for x in xs], color=col, lw=1.4, label=f"{l} ({100 * succ:.1f} %)")
+    ax.axvline(50, color=MUTED, ls="--", lw=0.8)
+    ax.set_xscale("log")
+    ax.set_xlabel("landing miss to aimpoint (m)")
+    ax.set_ylabel("fraction of 1000 trials")
+    ax.legend(fontsize=6, loc="upper left")
+    save(fig, "fig_montecarlo")
+
+
+# ---------------------------------------------------------------- fig: demo frame
+def fig_demo():
+    import imageio.v2 as iio
+
+    r = iio.get_reader(f"{V2}/demo/navigation_real_m2020_rdcam.mp4")
+    n = r.count_frames()
+    im = r.get_data(int(n * 0.6))
+    fig, ax = plt.subplots(figsize=(7.2, 4.05))
+    ax.imshow(im)
+    ax.axis("off")
+    save(fig, "fig_demo")
+
+
+if __name__ == "__main__":
+    which = sys.argv[1:] or ["pipeline", "geometry", "timing", "heads", "sites", "ins", "fm", "storage", "mc", "demo"]
+    for w in which:
+        try:
+            globals()[f"fig_{w}"]()
+        except Exception as e:  # noqa: BLE001
+            print("FAILED", w, repr(e), flush=True)
