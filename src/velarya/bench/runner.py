@@ -183,7 +183,11 @@ def run_sequence(
     track = []
     for k in range(1, len(t)):
         nav.imu(Fsp[k] + ba + rng.normal(0, cfg.accel_noise, 3), np.zeros(3), dt)
-        gz = seq.frames[0].ground_z if seq.frames else 0.0
+        if k % 10 == 0 or k == 1:  # terrain height under the true position (not a fixed reference height)
+            try:
+                gz = float(seq.terrain.height(np.array(P[k, 0]), np.array(P[k, 1])))
+            except Exception:  # noqa: BLE001
+                gz = seq.frames[0].ground_z if seq.frames else 0.0
         agl = P[k, 2] - gz
         if agl < cfg.velocity_below_m and k % cfg.velocity_every == 0:
             nav.velocity(V[k] + rng.normal(0, cfg.velocity_sigma, 3), np.eye(3) * cfg.velocity_sigma**2)

@@ -38,7 +38,8 @@ SITES = {
     "m2020_rdcam": dict(title="Jezero · Perseverance Rover Down-Look Camera", head="match_sift",
                         summary="/mnt/mars-trn/v2/results_sites/m2020_rdcam_heads.json", att_latency=0.057, sigma_rot=0.5),
     "msl_mardi": dict(title="Gale · Curiosity MARDI", head="match_loftr",
-                      summary="/mnt/mars-trn/v2/results_sites/msl_mardi_heads.json", time_offset=-2.9),
+                      summary="/mnt/mars-trn/v2/results_sites/msl_mardi_heads.json", time_offset=-2.9,
+                      enhance=True),
 }
 
 
@@ -67,8 +68,23 @@ def load(site):
 
 def u8(x):
     x = np.nan_to_num(x, nan=float(np.nanmean(x)) if np.isfinite(x).any() else 0.0)
-    lo, hi = np.percentile(x, [1, 99])
+    valid = x > 0.02  # exclude no-data borders (e.g. MARDI DRCL's curved black edges) from the stretch
+    ref = x[valid] if valid.mean() > 0.2 else x
+    lo, hi = np.percentile(ref, [1, 99])
     return np.clip((x - lo) / max(hi - lo, 1e-6), 0, 1)
+
+
+def enhance(x):
+    """Display-only local contrast enhancement (LCN, as used internally by the vision heads), masked to
+    valid pixels — MARDI frames are hazy, vignetted and low-contrast at altitude."""
+    from velarya.head_a.features import lcn
+
+    x = np.asarray(x, np.float64)
+    valid = x > 0.02
+    y = lcn(np.where(valid, x, np.nan), sigma=24.0)
+    y = np.clip(0.5 + 0.18 * y, 0, 1)
+    y[~valid] = 0.0
+    return y
 
 
 def main():
@@ -121,7 +137,8 @@ def main():
             ren = render_view(sub_r, cam, R, Cest).image if sub_r is not None else np.zeros((cam.height, cam.width))
         except Exception:  # noqa: BLE001
             ren = np.zeros((cam.height, cam.width))
-        panels[v["frame"]] = (u8(c.image(f.image, cam)), u8(ren))
+        live = c.image(f.image, cam)
+        panels[v["frame"]] = (enhance(live) if cfg.get("enhance") else u8(live), u8(ren))
 
     # ---- animate ----
     T = np.array([r["t"] for r in nav]) - t_first
@@ -149,7 +166,8 @@ def main():
             ax_ren.imshow(ren, cmap="gray")
             tag = "ACCEPTED" if cur["accepted"] else f"REJECTED ({cur['reason']})"
             col = "#2ca02c" if cur["accepted"] else "#d62728"
-            ax_real.set_title(f"real frame #{cur['frame']}  ·  fix {tag}", color=col, fontsize=10)
+            ax_real.set_title(f"real frame #{cur['frame']}{' (contrast-enhanced)' if cfg.get('enhance') else ''}  ·  fix {tag}",
+                              color=col, fontsize=10)
             ax_ren.set_title("map rendered at the navigator's estimate", fontsize=10)
         for a in (ax_real, ax_ren):
             a.axis("off")
