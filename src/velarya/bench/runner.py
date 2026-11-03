@@ -199,12 +199,18 @@ def run_sequence(
             ev = nav.image(img, R_wc=R)
             ev_err = float(np.linalg.norm(ev.fix.C[:2] - f.C_true[:2])) if ev.fix is not None else float("nan")
             track.append({"t": float(t[k]), "agl": float(agl), "accepted": ev.accepted, "reason": ev.reason,
-                          "fix_err_h": ev_err, "nav_err_h": float(np.linalg.norm(ins.p[:2] - P[k, :2]))})
+                          "fix_err_h": ev_err, "nav_err_h": float(np.linalg.norm(ins.p[:2] - P[k, :2])),
+                          # detail for the navigation demo
+                          "frame": int(frames[fi - 1]), "prior_xyz": ev.prior_C.tolist(),
+                          "fix_xy": None if ev.fix is None else np.asarray(ev.fix.C[:2]).tolist(),
+                          "fix_cov": None if ev.fix is None else np.asarray(ev.fix.cov)[:2, :2].tolist(),
+                          "est_xyz": ins.p.tolist(), "truth_xyz": P[k].tolist(), "P_xy": ins.P[:2, :2].tolist()})
         if k % 10 == 0:
             e = ins.p[:2] - P[k, :2]
             track.append({"t": float(t[k]), "agl": float(agl), "nav_err_h": float(np.linalg.norm(e)),
                           "sigma_h": float(np.sqrt(max(ins.P[0, 0], ins.P[1, 1]))),
-                          "nees_h": float(e @ np.linalg.solve(ins.P[:2, :2], e))})
+                          "nees_h": float(e @ np.linalg.solve(ins.P[:2, :2], e)),
+                          "est_xyz": ins.p.tolist(), "truth_xyz": P[k].tolist(), "P_xy": ins.P[:2, :2].tolist()})
     navs = [r for r in track if "sigma_h" in r]
     term = [r["nav_err_h"] for r in navs if r["agl"] < 2000]
     vis = [r for r in track if "accepted" in r]
