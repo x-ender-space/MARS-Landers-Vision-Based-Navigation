@@ -23,7 +23,7 @@ Both are trained on **real** pairs and evaluated by **site hold-out**.
 Input: image $I\in\mathbb{R}^{H\times W}$ (descent frame or map render), resized to $448\times448$.
 
 1. **Backbone (initialised, not scratch).** ViT-L/14 with registers, initialised from the Mars RC model
-   (CLAY → DINOv2 + KoLeo + descent augmentation, adapted on 1.8 M CTX tiles). It outputs patch tokens
+   (DINOv2 ViT-L/14 teacher weights from the CLAY v1.5 checkpoint → DINOv2 + KoLeo + descent augmentation, adapted on 1.8 M CTX tiles). It outputs patch tokens
    $T\in\mathbb{R}^{32\times32\times1024}$. Phase 1 keeps it frozen; phase 2 unfreezes the last $k$
    blocks (or LoRA rank 16).
 2. **Coarse descriptors.** $F_c = \mathrm{norm}(W_c T)\in\mathbb{R}^{32\times32\times d_c}$, with

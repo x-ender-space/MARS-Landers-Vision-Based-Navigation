@@ -1,5 +1,11 @@
 # Mars TRN — Foundation Model & Navigation Improvement Program
 
+> **Correction (2026-11-05).** "CLAY" in this document denotes the DINOv2 ViT-L/14 (register) *teacher* weights
+> distributed inside the CLAY v1.5 checkpoint (keys `model.teacher.*`), not CLAY's own Earth-observation encoder,
+> which is a patch-8 multispectral masked autoencoder. The Mars FM was initialised from those DINOv2 weights;
+> statements below that call it an Earth-observation model are superseded. Results are unchanged.
+
+
 **Scope.** This document records the "improve the system" work performed on the Mars Terrain-Relative
 Navigation (TRN) stack: what was done, the choices made and *why*, the measured results, and a
 prioritised roadmap for further improvement. It is a companion to `PROGRAM_STATUS_AND_THEORY.md`
@@ -39,7 +45,7 @@ bottleneck (descent realism + geometry) that appearance matching cannot.
 ## 2. System under study (brief)
 
 - **FM (coarse prior):** timm `vit_large_patch14_reg4_dinov2` (ViT-L/14, 4 register tokens, img 518),
-  warm-started from CLAY v1.5 (Earth DINOv2) and adapted on Mars CTX with the full DINOv2 recipe
+  warm-started from the DINOv2 ViT-L/14 teacher weights in the CLAY v1.5 checkpoint and adapted on Mars CTX with the full DINOv2 recipe
   (CLS DINO + iBOT + KoLeo + multi-crop) **plus descent-domain augmentation** (oblique warp, illumination
   gradient, haze). Production checkpoint: `fm_mars_dinov2_descent_step1500_RC.pt` (the "RC").
 - **Navigation heads:** Head A (render-and-compare, coarse→fine feature-lock gating pixel-ZNCC),
@@ -387,7 +393,7 @@ which the rehearsals confirm.
   features), which is exactly why the phase-aware design hands terminal descent to crater-PnP on real HiRISE
   texture (that path hit 0.20 m median in §5a's terminal rehearsal) or to optical flow. Scripts:
   `render_dtm_hapke.py`, `render_dtm_albedo.py`, `render_headA_metric.py`, `render_descent_accuracy.py`,
-  `diag_align.py`.
+  `diag_align.py` (not retained in the repository).
 
 ## 9d. IMU-aided inertial navigation (built 2026-08-02)
 

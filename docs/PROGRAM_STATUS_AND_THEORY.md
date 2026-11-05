@@ -1,5 +1,11 @@
 # VELARYA Mars TRN — Program Status, Outputs & Theoretical Basis
 
+> **Correction (2026-11-05).** "CLAY" in this document denotes the DINOv2 ViT-L/14 (register) *teacher* weights
+> distributed inside the CLAY v1.5 checkpoint (keys `model.teacher.*`), not CLAY's own Earth-observation encoder,
+> which is a patch-8 multispectral masked autoencoder. The Mars FM was initialised from those DINOv2 weights;
+> statements below that call it an Earth-observation model are superseded. Results are unchanged.
+
+
 *Living dossier. Last updated 2026-07-27. Covers the Mars Foundation Model (FM) and the
 Terrain-Relative Navigation (TRN) system: what is built, what it outputs, the academic basis of
 every design choice, and next steps.*
@@ -34,7 +40,7 @@ every design choice, and next steps.*
 |---|---|
 | Architecture | ViT-L/14 + 4 register tokens (`timm vit_large_patch14_reg4_dinov2`), 518×518, 3-ch |
 | Parameters | ~307 M |
-| Init (warm-start) | CLAY v1.5 EMA-teacher weights (Earth-observation FM), 343/343 tensors loaded |
+| Init (warm-start) | DINOv2 ViT-L/14 teacher weights from the CLAY v1.5 checkpoint, 343/343 tensors loaded |
 | Training data | **MurrayLab Global CTX Mosaic V01** (real Mars, MRO Context Camera), 5 m/px, panchromatic |
 | Corpus scale | 1,332 WebDataset shards, ~1.8 M tiles (512×512), `/mnt/mars-trn/corpus/shards/ctx/` |
 | Objective | DINOv2 (DINO + iBOT) + KoLeo + multi-crop + **descent-domain augmentation** |
@@ -44,7 +50,7 @@ every design choice, and next steps.*
 
 | Attempt | Objective | Same-modal (hard@1) | Cross-modal (C=10) | Verdict |
 |---|---|---|---|---|
-| CLAY (baseline) | Earth DINOv2 | 46 | **35.1** | strong; hard to beat |
+| CLAY (baseline) | DINOv2 ViT-L/14 (CLAY's teacher) | 46 | **35.1** | strong; hard to beat |
 | MAE-adapted | masked autoencoder | 3.9 | — | **retrieval collapse** (66% on the easy test vs CLAY 99%) |
 | plain DINO | 2-view self-distill | 6.3 (mean) | 30.5 | **regressed CLAY** (saturated 160-tile eval hid it) |
 | DINOv2-core | +KoLeo +multi-crop | **62.5** | 30.5 | beats CLAY same-modal; still below cross-modal |

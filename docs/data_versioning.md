@@ -7,7 +7,7 @@ on Spark NVMe; git holds only the small `.dvc` pointer files and the manifests.
   mirror. `dvc push`/`pull` move bytes; git moves pointers.
 - **Laptop stays pointer-only.** DVC is in the `[spark]` extra, not `[dev]` — the laptop
   never `dvc pull`s the corpus; it works against the tiny synthetic fixtures in
-  `velarya.common.testing` / `tests/fixtures`.
+  `velarya.common.testing` (in-memory fixtures; there is no `tests/fixtures` directory).
 - **What is tracked:** raw source products, tile sets, WebDataset shards, FAISS indices, FM
   checkpoints. Each is also content-hashed by `velarya.provenance.hashing`, and the hash is
   recorded in the manifest + the signed release bundle so a pointer and its content are

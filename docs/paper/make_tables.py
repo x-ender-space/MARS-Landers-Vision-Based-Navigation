@@ -43,7 +43,7 @@ def write(name, body):
 rows = [("pose_lcn", "Direct pose alignment (LCN)"), ("pose_grad", "Direct pose alignment (gradient)"),
         ("match_sift", "SIFT + bearing LS"), ("match_lightglue", "LightGlue + bearing LS"),
         ("match_loftr", "LoFTR + bearing LS"), ("match_roma", "RoMa + bearing LS"), ("match_zncc", "ZNCC corners + bearing LS"),
-        ("nadir_v1_clay", "Nadir 2-D shift + CLAY lock"), ("nadir_v1", "Nadir 2-D shift")]
+        ("nadir_v1_clay", "Nadir 2-D shift + DINOv2-L lock"), ("nadir_v1", "Nadir 2-D shift")]
 b = ["\\begin{tabular}{lrrrrrrr}", "\\toprule",
      "Head & $n$ & fix & median & p90 & $<$25\\,m & conf.-wrong & NEES$_{50}$\\\\", "\\midrule"]
 for k, lab in rows:
@@ -96,8 +96,8 @@ write("tab_ins", "\n".join(b))
 
 # ---- FM in pose solver
 fm = [("lvs/heads/pose_lcn", "LCN only"), ("lvs/heads/pose_lcn_fmrc", "LCN + Mars FM tokens"),
-      ("lvs/heads/pose_lcn_fmclay", "LCN + CLAY tokens"), ("lvs/heads/pose_lcn_fmrc_ft", "LCN + fine-tuned adapter"),
-      ("lvs/heads/pose_fmrc", "Mars FM tokens only"), ("lvs/heads/pose_fmclay", "CLAY tokens only"),
+      ("lvs/heads/pose_lcn_fmclay", "LCN + DINOv2-L tokens"), ("lvs/heads/pose_lcn_fmrc_ft", "LCN + fine-tuned adapter"),
+      ("lvs/heads/pose_fmrc", "Mars FM tokens only"), ("lvs/heads/pose_fmclay", "DINOv2-L tokens only"),
       ("lvs/heads/pose_fmrc_ft", "Fine-tuned adapter only")]
 b = ["\\begin{tabular}{lrrrr}", "\\toprule", "Alignment channels & fix & median & $<$25\\,m & conf.-wrong\\\\", "\\midrule"]
 for k, l in fm:
@@ -107,7 +107,7 @@ b += ["\\bottomrule", "\\end{tabular}"]
 write("tab_fm_pose", "\n".join(b))
 
 # ---- acquisition
-meth = [("corr", "FFT correlation"), ("retr_rc", "Mars FM, fp16"), ("retr_clay", "CLAY, fp16"), ("retr_rcft", "Fine-tuned head, fp16"),
+meth = [("corr", "FFT correlation"), ("retr_rc", "Mars FM, fp16"), ("retr_clay", "DINOv2-L, fp16"), ("retr_rcft", "Fine-tuned head, fp16"),
         ("retr_rcft_q", "Fine-tuned head, int8-128"), ("retr_rc_q", "Mars FM, int8-128"), ("hyb_rcft", "Fine-tuned + local corr.")]
 b = ["\\begin{tabular}{lrrrrrrr}", "\\toprule",
      "& \\multicolumn{3}{c}{final median (m)} & \\multicolumn{3}{c}{within 50\\,m (\\%)} & GFLOP\\\\",

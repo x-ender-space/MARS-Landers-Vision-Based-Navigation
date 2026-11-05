@@ -171,7 +171,7 @@ def fig_heads():
     names = [("pose_lcn", "direct alignment (LCN)", PAL["pose"]), ("pose_grad", "direct alignment (grad.)", PAL["pose2"]),
              ("match_sift", "SIFT", PAL["sift"]), ("match_lightglue", "LightGlue", PAL["lightglue"]),
              ("match_loftr", "LoFTR", PAL["loftr"]), ("match_roma", "RoMa", PAL["roma"]),
-             ("nadir_v1_clay", "nadir 2-D shift + CLAY lock", PAL["nadirclay"]), ("nadir_v1", "nadir 2-D shift", PAL["nadir"])]
+             ("nadir_v1_clay", "nadir 2-D shift + DINOv2-L lock", PAL["nadirclay"]), ("nadir_v1", "nadir 2-D shift", PAL["nadir"])]
     fig, axs = plt.subplots(1, 2, figsize=(7.2, 2.9), gridspec_kw={"width_ratios": [1.15, 1]})
     xs = np.logspace(0, 3.6, 300)
     for k, lab, col in names:
@@ -260,7 +260,7 @@ def fig_ins():
 # ---------------------------------------------------------------- fig: FM roles
 def fig_fm():
     fig, axs = plt.subplots(1, 3, figsize=(7.4, 2.9), gridspec_kw={"width_ratios": [1.3, 1, 1]})
-    models = ["CLAY", "MAE", "DINO", "v2-core", "v2+iBOT", "RC"]
+    models = ["DINOv2-L", "MAE", "DINO", "v2-core", "v2+iBOT", "RC"]
     hard = [46.0, 4.2, 9.6, 62.5, 56.8, 64.5]
     c10 = [35.1, np.nan, np.nan, 30.5, 24.0, 34.4]
     x = np.arange(len(models))
@@ -275,8 +275,8 @@ def fig_fm():
     S = json.load(open(f"{V2}/results/fm_in_pose_summary.json"))
     Sft = json.load(open(f"{V2}/results/fm_in_pose_ft_summary.json"))
     base = json.load(open(f"{V2}/results/heads_summary.json"))["summary"]["pose_lcn"]
-    items = [("LCN", base), ("LCN+RC", S["pose_lcn_fmrc"]), ("LCN+CLAY", S["pose_lcn_fmclay"]),
-             ("LCN+RC-ft", Sft["pose_lcn_fmrc_ft"]), ("RC", S["pose_fmrc"]), ("CLAY", S["pose_fmclay"]), ("RC-ft", Sft["pose_fmrc_ft"])]
+    items = [("LCN", base), ("LCN+RC", S["pose_lcn_fmrc"]), ("LCN+DINOv2-L", S["pose_lcn_fmclay"]),
+             ("LCN+RC-ft", Sft["pose_lcn_fmrc_ft"]), ("RC", S["pose_fmrc"]), ("DINOv2-L", S["pose_fmclay"]), ("RC-ft", Sft["pose_fmrc_ft"])]
     cols = [PAL["pose"]] + [PAL["fm"]] * 3 + ["#b9a5d6"] * 3
     axs[1].barh([k for k, _ in items][::-1], [v["median_m"] for _, v in items][::-1], color=cols[::-1])
     for yy, (_, v) in enumerate(items[::-1]):
@@ -286,7 +286,7 @@ def fig_fm():
     axs[1].set_xlabel("median single-frame error (m)")
     axs[1].set_title("(b) FM tokens as alignment channels", fontsize=8)
     A = json.load(open(f"{V2}/results/acquisition_v2_summary.json"))
-    meths = [("corr", "correlation", PAL["corr"]), ("retr_rc", "RC fp16", PAL["fm"]), ("retr_clay", "CLAY fp16", PAL["clay"]),
+    meths = [("corr", "correlation", PAL["corr"]), ("retr_rc", "RC fp16", PAL["fm"]), ("retr_clay", "DINOv2-L fp16", PAL["clay"]),
              ("retr_rcft", "RC-ft fp16", PAL["pose"]), ("retr_rcft_q", "RC-ft int8-128", PAL["pose2"]), ("retr_rc_q", "RC int8-128", "#b9a5d6")]
     for i, sg in enumerate([1000, 3000, 8000]):
         for j, (k, lab, col) in enumerate(meths):

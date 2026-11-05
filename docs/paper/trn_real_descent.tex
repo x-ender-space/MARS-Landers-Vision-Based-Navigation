@@ -23,9 +23,9 @@ We study vision-based terrain-relative navigation (TRN) for Mars entry, descent 
 descent imagery from three cameras and two missions: the Perseverance Lander Vision System camera (LCAM) and
 Rover Down-Look Camera at Jezero crater, and the Curiosity Mars Descent Imager (MARDI) at Gale crater. Every
 result is scored in metres against SPICE-reconstructed trajectories. The work began from a
-foundation model (FM) transferred from an Earth-observation model (CLAY) and adapted to Mars with a
-descent-domain self-distillation recipe. That model was a strong place-recognition prior (81\,\% region-level
-top-1 on real descent frames against 62\,\% for CLAY), but metric evaluation showed it to be a \emph{region}
+foundation model (FM) initialised from DINOv2 ViT-L/14 weights and adapted to Mars imagery with a descent-domain
+self-distillation recipe. That model was a strong place-recognition prior (81\,\% region-level top-1 on real descent
+frames against 62\,\% for the unadapted DINOv2 weights), but metric evaluation showed it to be a \emph{region}
 prior and not a metric localiser. Pursuing metric accuracy on real frames exposed three geometric error sources in
 the ground-truth and rendering chain (a 5.4\,\% east--west map-scale error from the equirectangular projection, a
 spacecraft-clock misreading of up to 1\,s, and a nadir north-up reference that ignores camera attitude). Correcting
@@ -46,12 +46,12 @@ Pinpoint landing requires the vehicle to know where it is relative to the terrai
 descent, when inertial dead reckoning has drifted by hundreds of metres and the hazards that matter are a few metres
 across. Terrain-relative navigation (TRN) closes that gap by registering descent images to an orbital map
 \cite{chengansar2005,mourikis2009,johnson2017lvs}. Mars 2020 flew the first TRN system on Mars, the Lander Vision
-System (LVS) \cite{johnson2017lvs,johnson2022lvs}. Two properties dominate the design problem. A wrong fix is far
+System (LVS) \cite{johnson2017lvs,zheng2022lvs}. Two properties dominate the design problem. A wrong fix is far
 more dangerous than no fix, so the uncertainty the system reports must be honest. And the gap between a descent
 image and an orbital map is large: different sensor, sun angle, viewing geometry, resolution and atmosphere.
 
 Learned visual representations promise robustness to exactly these changes, and large self-supervised foundation
-models (FMs) transfer surprisingly well to new imaging domains \cite{oquab2023dinov2,clay2024}. This paper reports a
+models (FMs) transfer surprisingly well to new imaging domains \cite{oquab2023dinov2}. This paper reports a
 programme that set out to build TRN around such a model, and records the path that programme took. The path matters
 because several conclusions reversed once the evaluation moved from simulated to real imagery and from
 place-recognition scores to metres.
@@ -83,12 +83,12 @@ $\chi^2$ gate and fault isolation decide whether the fix is fused.}
 
 \section{Related work}
 \textbf{Mars TRN.} Landmark-based position estimation \cite{chengansar2005}, vision-aided inertial navigation for
-EDL \cite{mourikis2009}, and the Mars 2020 LVS \cite{johnson2017lvs,johnson2022lvs} established image-to-map
+EDL \cite{mourikis2009}, and the Mars 2020 LVS \cite{johnson2017lvs,zheng2022lvs} established image-to-map
 registration with inertial fusion. OSIRIS-REx Natural Feature Tracking \cite{olds2022nft} applied rendered-template
 matching at a small body. \textbf{Self-supervised foundation models.} DINO, iBOT and DINOv2
 \cite{caron2021dino,zhou2022ibot,oquab2023dinov2} learn transferable global and patch features; KoLeo
-\cite{sablayrolles2019koleo} spreads embeddings; register tokens \cite{darcet2024registers} clean dense maps. CLAY
-\cite{clay2024} adapts these ideas to Earth observation. \textbf{Matching and retrieval.} SIFT \cite{lowe2004sift},
+\cite{sablayrolles2019koleo} spreads embeddings; register tokens \cite{darcet2024registers} clean dense maps. Earth-observation models such as
+CLAY \cite{clay2024} train a masked autoencoder on multispectral imagery with a DINOv2 teacher. \textbf{Matching and retrieval.} SIFT \cite{lowe2004sift},
 LoFTR \cite{sun2021loftr}, LightGlue \cite{lindenberger2023lightglue} with DISK \cite{tyszkiewicz2020disk}, and
 RoMa \cite{edstedt2024roma} provide sparse and dense correspondences; NetVLAD \cite{arandjelovic2016netvlad},
 generalised-mean pooling \cite{radenovic2019gem} and product quantisation \cite{jegou2011pq} provide compact
@@ -255,7 +255,10 @@ MARDI (DRCL) & $78^\circ$ (CAHV: $78.0^\circ$) & rot$90^2$ & $0.3^\circ$ & offse
 \label{sec:fm}
 \subsection{Transfer and adaptation}
 The encoder $f_\theta$ is a ViT-L/14 with four register tokens at $518^2$ input, giving a $37{\times}37$ grid of
-1024-dimensional patch tokens. Student and teacher are initialised from the CLAY v1.5 teacher; the teacher is an
+1024-dimensional patch tokens. Student and teacher are initialised from the DINOv2 ViT-L/14 (register) weights that
+the CLAY v1.5 checkpoint \cite{clay2024} distributes as its teacher network. These are DINOv2 weights, not CLAY's own
+Earth-observation encoder, which is a patch-8 multispectral masked autoencoder. We call this unadapted baseline
+\emph{DINOv2-L}. The teacher is an
 exponential moving average of the student, $\theta_t\leftarrow m\theta_t+(1-m)\theta_s$ with $m=0.996$. The DINO
 objective over multi-crop views (two global $518^2$, four local $224^2$) is
 \begin{equation}
@@ -285,9 +288,9 @@ The adaptation went through five objectives, each kept or dropped by measurement
 \item \textbf{MAE.} Masked-autoencoder adaptation collapsed instance retrieval (hard-augmentation R@1 4\,\%).
 \item \textbf{Plain DINO.} A tiny 160-tile test read 100\,\% for plain DINO, but a 2000-tile gallery revealed a mild
 collapse (hard R@1 10\,\%). Small galleries saturate, so all later decisions used the large gallery.
-\item \textbf{Full DINOv2 recipe.} The full recipe (multi-crop, KoLeo, strong augmentation) beat CLAY same-modally
+\item \textbf{Full DINOv2 recipe.} The full recipe (multi-crop, KoLeo, strong augmentation) beat DINOv2-L same-modally
 (hard 62.5 vs 46.0) but regressed it cross-modally on synthetic descent queries.
-\item \textbf{Descent-domain augmentation.} Adding descent augmentation gave the only model that improves on CLAY
+\item \textbf{Descent-domain augmentation.} Adding descent augmentation gave the only model that improves on DINOv2-L
 same-modally (hard 64.5) while matching it cross-modally (prior-constrained R@1 34.4 vs 35.1 at $C=10$). We refer to
 this as the Mars FM.
 \item \textbf{Training length.} Longer training degraded real-descent retrieval past about 2000 steps (58\,\% at 4000
@@ -296,8 +299,8 @@ retrieval from 81\,\% to 41\,\%.
 \end{itemize}
 
 On 86 real LCAM frames retrieving Jezero CTX tiles among 300 distractors (chance 13\,\%), the Mars FM reached 81\,\%
-top-1 against 62\,\% for CLAY. Measured in metres against SPICE, however, the global embedding was a region prior:
-within a 50\,km prior the median error was 40\,km for the Mars FM and 43\,km for CLAY, roughly the chance level for that
+top-1 against 62\,\% for DINOv2-L. Measured in metres against SPICE, however, the global embedding was a region prior:
+within a 50\,km prior the median error was 40\,km for the Mars FM and 43\,km for DINOv2-L, roughly the chance level for that
 disk. This single measurement redirected the programme from embedding matching to geometry.
 
 \begin{figure}[t]\centering
@@ -464,7 +467,7 @@ Differences between methods smaller than about 10\,m are below what this benchma
 \subsection{Single-frame fixes}
 Table~\ref{tab:heads} and Fig.~\ref{fig:heads} compare the vision heads on held-out LCAM frames. The initial approach
 cross-correlates a north-up nadir crop with the frame and reads a 2-D shift. It reaches 844\,m median, or 243\,m with a
-CLAY-feature lock, which is worse than the 150\,m prior. Direct 6-DoF alignment in the camera frame reaches 18.9\,m, with
+DINOv2-L feature lock, which is worse than the 150\,m prior. Direct 6-DoF alignment in the camera frame reaches 18.9\,m, with
 62\,\% of fixes within 25\,m and 11\,m median between 0.5 and 1.5\,km AGL. Off-the-shelf matchers used zero-shot fire more
 often (91--92\,\%) but are less accurate (27--31\,m).
 
@@ -478,7 +481,7 @@ percent; NEES$_{50}$ is the median NEES (ideal 1.39).}
 \begin{figure}[t]\centering
 \includegraphics[width=\linewidth]{figs/fig_heads.png}
 \caption{(a) Cumulative distribution of single-frame errors on held-out LCAM frames. Curves saturate at each head's fix
-rate. (b) Median error by altitude for direct alignment, SIFT, LoFTR and the nadir 2-D baseline with a CLAY lock.}
+rate. (b) Median error by altitude for direct alignment, SIFT, LoFTR and the nadir 2-D baseline with a DINOv2-L lock.}
 \label{fig:heads}
 \end{figure}
 
@@ -727,6 +730,19 @@ vision. Foundation models earn their place as compact, reusable, self-updating m
 memory, provided they are trained for that job. A first dense model trained only on Gale imagery already navigates the Jezero
 descent to 4.6\,m. The real-supervised model of Section~\ref{sec:next} is the next step.
 
+\paragraph{Data availability.} All inputs are public. Descent imagery: Mars 2020 LCAM frames from the mission
+raw-image service; Rover Down-Look frames from the PDS bundle \texttt{mars2020\_edlcam\_ops\_calibrated}; MARDI DRCL
+products from PDS volume \texttt{MSLMRD\_0001}. SPICE kernels from NAIF: \texttt{MARS2020/kernels}
+(\texttt{m2020\_edl\_v01.bsp}, \texttt{m2020\_edl\_v01.bc}, \texttt{m2020\_v04.tf}, \texttt{m2020\_struct\_v00.ti},
+\texttt{m2020\_struct\_v01.bsp}, \texttt{de438s.bsp}) with the SCLK kernel \texttt{m2020\_168\_sclkscet\_refit\_v16.tsc}
+from the PDS4 Mars 2020 SPICE archive, and \texttt{MSL/kernels} (\texttt{msl\_edl\_v01.bsp}, \texttt{msl\_edl\_v01.bc},
+\texttt{MSL\_76\_SCLKSCET.00020.tsc}, \texttt{msl\_v08.tf}, \texttt{msl\_mardi\_20120731\_c02.ti}). Maps from USGS
+Astrogeology: \texttt{mars2020\_trn/HiRISE/JEZ\_hirise\_soc\_006\_DTM\_MOLAtopography\_DeltaGeoid\_1m\_Eqc\_latTs0\_lon0\_blend40.tif}
+and \texttt{JEZ\_hirise\_soc\_006\_orthoMosaic\_25cm\_Eqc\_latTs0\_lon0\_first.tif}, and
+\texttt{MSL/MSL\_Gale\_DEM\_Mosaic\_1m\_v3.tif} and \texttt{MSL\_Gale\_Orthophoto\_Mosaic\_25cm\_v3.tif}. CTX tiles from the
+MurrayLab global mosaic \cite{dickson2018murraylab}. Initial weights from the CLAY v1.5 release \cite{clay2024}
+(its DINOv2 teacher network).
+
 \paragraph{Reproducibility.} Every number in the tables is generated from a results registry that records the code
 commit, configuration, artifact hashes and host for each run. Figures are generated from the stored per-trial outputs.
 The demonstration videos replay the three real descents through the navigator, with the real frame and the map rendered
@@ -746,22 +762,22 @@ against altitude with and without vision, and claimed uncertainty against actual
 \bibitem{arandjelovic2016netvlad} R.~Arandjelovi\'c, P.~Gronat, A.~Torii, T.~Pajdla, J.~Sivic, ``NetVLAD: CNN architecture for weakly supervised place recognition,'' \emph{CVPR}, 2016.
 \bibitem{barshalom2001} Y.~Bar-Shalom, X.~R.~Li, T.~Kirubarajan, \emph{Estimation with Applications to Tracking and Navigation}, Wiley, 2001.
 \bibitem{caron2021dino} M.~Caron \emph{et al.}, ``Emerging properties in self-supervised vision transformers,'' \emph{ICCV}, 2021.
-\bibitem{chengansar2005} Y.~Cheng, A.~Ansar, ``Landmark based position estimation for pinpoint landing on Mars,'' \emph{ICRA}, 2005.
-\bibitem{clay2024} Clay Foundation, ``Clay Foundation Model v1.5,'' 2024.
+\bibitem{chengansar2005} Y.~Cheng, A.~Ansar, ``Landmark based position estimation for pinpoint landing on Mars,'' \emph{Proc. IEEE ICRA}, pp.~1573--1578, 2005.
+\bibitem{clay2024} Clay Foundation, ``Clay Foundation Model v1.5'' (masked-autoencoder ViT-L encoder with a DINOv2 teacher), model release, November 2024.
 \bibitem{darcet2024registers} T.~Darcet, M.~Oquab, J.~Mairal, P.~Bojanowski, ``Vision transformers need registers,'' \emph{ICLR}, 2024.
-\bibitem{dickson2018murraylab} J.~Dickson \emph{et al.}, ``A global, blended CTX mosaic of Mars,'' \emph{Lunar and Planetary Science Conference}, 2018.
+\bibitem{dickson2018murraylab} J.~L.~Dickson, B.~L.~Ehlmann, L.~Kerber, C.~I.~Fassett, ``The global Context Camera (CTX) mosaic of Mars: A product of information-preserving image data processing,'' \emph{Earth and Space Science}, 2024.
 \bibitem{edstedt2024roma} J.~Edstedt \emph{et al.}, ``RoMa: Robust dense feature matching,'' \emph{CVPR}, 2024.
-\bibitem{fischler1981ransac} M.~Fischler, R.~Bolles, ``Random sample consensus,'' \emph{Communications of the ACM}, 24(6), 1981.
-\bibitem{hapke1981} B.~Hapke, ``Bidirectional reflectance spectroscopy 1. Theory,'' \emph{JGR}, 86(B4), 1981.
+\bibitem{fischler1981ransac} M.~Fischler, R.~Bolles, ``Random sample consensus: A paradigm for model fitting with applications to image analysis and automated cartography,'' \emph{Communications of the ACM}, 24(6):381--395, 1981.
+\bibitem{hapke1981} B.~Hapke, ``Bidirectional reflectance spectroscopy: 1. Theory,'' \emph{JGR}, 86(B4):3039--3054, 1981.
 \bibitem{huber1964} P.~Huber, ``Robust estimation of a location parameter,'' \emph{Annals of Mathematical Statistics}, 35(1), 1964.
 \bibitem{jegou2011pq} H.~J\'egou, M.~Douze, C.~Schmid, ``Product quantization for nearest neighbor search,'' \emph{IEEE TPAMI}, 33(1), 2011.
 \bibitem{johnson2017lvs} A.~Johnson \emph{et al.}, ``The Lander Vision System for Mars 2020 entry descent and landing,'' \emph{AAS Guidance and Control Conference}, 2017.
-\bibitem{johnson2022lvs} A.~Johnson \emph{et al.}, ``Mars 2020 Lander Vision System flight performance,'' \emph{AIAA SciTech Forum}, 2022.
+\bibitem{zheng2022lvs} J.~Zheng \emph{et al.} (with A.~E.~Johnson), ``Mars 2020 Lander Vision System flight performance,'' NASA Technical Reports Server 20230006986, 2022.
 \bibitem{lindenberger2023lightglue} P.~Lindenberger, P.-E.~Sarlin, M.~Pollefeys, ``LightGlue: Local feature matching at light speed,'' \emph{ICCV}, 2023.
-\bibitem{lorenz2018dragonfly} R.~Lorenz \emph{et al.}, ``Dragonfly: A rotorcraft lander concept for scientific exploration at Titan,'' \emph{Johns Hopkins APL Technical Digest}, 34(3), 2018.
+\bibitem{lorenz2018dragonfly} R.~Lorenz \emph{et al.}, ``Dragonfly: A rotorcraft lander concept for scientific exploration at Titan,'' \emph{Johns Hopkins APL Technical Digest}, 34(3):374--387, 2018.
 \bibitem{lowe2004sift} D.~Lowe, ``Distinctive image features from scale-invariant keypoints,'' \emph{IJCV}, 60(2), 2004.
 \bibitem{malin2017mardi} M.~Malin \emph{et al.}, ``The Mars Science Laboratory (MSL) Mast cameras and Descent imager: Investigation and instrument descriptions,'' \emph{Earth and Space Science}, 4, 2017.
-\bibitem{marquardt1963} D.~Marquardt, ``An algorithm for least-squares estimation of nonlinear parameters,'' \emph{SIAM J. Applied Mathematics}, 11(2), 1963.
+\bibitem{marquardt1963} D.~Marquardt, ``An algorithm for least-squares estimation of nonlinear parameters,'' \emph{Journal of the Society for Industrial and Applied Mathematics}, 11(2):431--441, 1963.
 \bibitem{mcewen2007hirise} A.~McEwen \emph{et al.}, ``Mars Reconnaissance Orbiter's High Resolution Imaging Science Experiment (HiRISE),'' \emph{JGR}, 112, 2007.
 \bibitem{mourikis2009} A.~Mourikis \emph{et al.}, ``Vision-aided inertial navigation for spacecraft entry, descent, and landing,'' \emph{IEEE Transactions on Robotics}, 25(2), 2009.
 \bibitem{olds2022nft} R.~Olds \emph{et al.}, ``The use of digital terrain models for natural feature tracking at asteroid Bennu,'' \emph{Planetary Science Journal}, 3, 2022.
