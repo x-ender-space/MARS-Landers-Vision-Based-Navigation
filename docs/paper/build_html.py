@@ -96,7 +96,7 @@ def inline(s):
 
 def table_html(path):
     t = open(os.path.join(ROOT, path)).read()
-    inner = re.search(r"\\begin\{tabular\}\{.*?\}(.*)\\end\{tabular\}", t, re.S).group(1)
+    inner = re.search(r"\\begin\{tabular\}\{(?:[^{}]|\{[^{}]*\})*\}(.*)\\end\{tabular\}", t, re.S).group(1)
     rows, head_done = [], False
     out = ['<div class="tablewrap"><table>']
     lines = [r.strip() for r in re.split(r"\\\\", inner)]

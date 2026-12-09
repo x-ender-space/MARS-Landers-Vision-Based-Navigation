@@ -81,6 +81,32 @@ is honest. PnP: perspective-$n$-point. SPICE: NASA's navigation and ancillary da
 trajectory and attitude. TRN: terrain-relative navigation. ZNCC: zero-mean normalised cross-correlation.
 SIFT, LoFTR, LightGlue and RoMa are image matchers (Section~\ref{sec:related}).
 
+Table~\ref{tab:system} lists every component of the system, with its architecture, its size and whether it is part
+of the recommended navigation chain.
+
+\begin{table}[t]\centering\footnotesize
+\caption{System composition. Parameter counts are for trainable or stored weights; ``in chain'' marks the components of
+the recommended navigation chain (Fig.~\ref{fig:pipeline}). GFLOP figures are per vision fix or per query.}
+\label{tab:system}
+\begin{tabular}{p{0.15\linewidth}p{0.47\linewidth}p{0.16\linewidth}p{0.14\linewidth}}
+\toprule
+Component & Architecture / method & Size & Use\\
+\midrule
+Onboard map & DTM (1\,m) and orthomosaic (25\,cm) resampled to a true ENU grid at the site & image map, Fig.~\ref{fig:storage}a & in chain\\
+Map renderer & Ray caster, damped fixed-point ray--DTM intersection (Eq.~\ref{eq:ray}); orthomosaic value per pixel & no learned weights & in chain\\
+Direct pose alignment & LCN (optionally gradient) channels; robust Levenberg--Marquardt on 6-DoF pose, 4-level pyramid, multi-hypothesis ZNCC seeds (Eqs.~\ref{eq:align}--\ref{eq:cov}) & no learned weights; 0.1\,GFLOP & in chain (LCAM)\\
+Matcher + bearing solver & SIFT (OpenCV, 4000 keypoints, ratio 0.8) or LoFTR (kornia, outdoor weights, confidence $\ge0.3$); matched reference pixels lifted to 3-D; known-attitude bearing least squares (Eq.~\ref{eq:bearing}) & SIFT: no learned weights; LoFTR: published weights & in chain (Down-Look: SIFT; MARDI: LoFTR)\\
+Noise floor & Per-axis floor fitted by non-negative least squares on the calibration fold (Eq.~\ref{eq:floor}) & 2 values per head and camera & in chain\\
+Navigator & 15-state error-state Kalman filter (position, velocity, attitude, accelerometer and gyro biases); $\chi^2$ gate 11.62; isolation after 5 rejections; map-tie floor $\sigma_m=10$\,m; 1\,m fix floor & -- & in chain\\
+\midrule
+Mars FM backbone & ViT-L/14 with 4 register tokens: 24 blocks, width 1024, 16 heads, MLP 4096, input $518^2$, $37{\times}37$ patch tokens; DINOv2 initialisation, Mars adaptation (Section~\ref{sec:fm}) & 304.4\,M; 1.0\,TFLOP & research; acquisition only\\
+Retrieval head & Signed GeM pooling ($p=3$) of the 1369 patch tokens; Linear $1024{\to}512$, GELU, Linear $512{\to}256$; $\ell_2$ normalisation; stored as PCA-128, int8 (128\,B per tile) & 0.66\,M & optional km-scale acquisition\\
+Dense adapter (rejected) & Conv $1{\times}1$ $1024{\to}256$, GELU, Conv $3{\times}3$ $256{\to}256$, GELU, Conv $1{\times}1$ $256{\to}8$ on the token grid; trained on re-lit renders & 0.85\,M & not adopted\\
+Dense matcher (next step) & Frozen Mars-FM tokens. Coarse: Linear $1024{\to}512$, GELU, Linear $512{\to}256$, $\ell_2$ (0.66\,M). Token branch: Conv $1{\times}1$ $1024{\to}96$, bilinear $37{\to}128$ (0.10\,M). CNN stem on the $512^2$ grey image: Conv $5{\times}5$/2 $1{\to}32$, Conv $3{\times}3$/2 $32{\to}64$, Conv $3{\times}3$ $64{\to}64$, GELU after each (0.06\,M). Fusion: Conv $3{\times}3$ $160{\to}128$, GELU, Conv $3{\times}3$ $128{\to}128$, $\ell_2$ (0.33\,M). Learned temperatures $\tau_c,\tau_f$ & 1.14\,M trainable (+304.4\,M frozen) & research (Section~\ref{sec:next})\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \begin{figure}[t]\centering
 \includegraphics[width=0.95\linewidth]{figs/fig_pipeline.png}
 \caption{Navigation chain. The prior (position and covariance) from the inertial navigator selects the acquisition
@@ -714,8 +740,11 @@ P_{ij}=\operatorname{softmax}_i\!\Big(\frac{\langle\bm f^\ell_i,\bm f^r_j\rangle
 \label{eq:dualsoftmax}
 \end{equation}
 and a fine branch (a CNN stem fused with upsampled tokens at stride 4) refines each match by a soft-argmax over a
-$7\times7$ window. Its loss is InfoNCE plus a heteroscedastic regression term
-$\lVert\hat u-u^\star\rVert^2/(2\sigma^2)+\log\sigma^2$ that calibrates per-match uncertainty. The evaluation is site
+$7\times7$ window of stride-4 candidates $u_k$ with probabilities $p_k$, $\hat u=\sum_kp_ku_k$. Its loss is InfoNCE
+over the window plus $0.1$ times a heteroscedastic regression term $\lVert\hat u-u^\star\rVert^2/\sigma^2+\log\sigma^2$,
+where $\sigma^2=\sum_kp_k\lVert u_k-\hat u\rVert^2$ (floored at $0.25$\,px$^2$) is the total two-dimensional spread of
+the window distribution; the term is minimised when $\sigma^2$ equals the expected squared two-dimensional error, so
+the spread acts as a per-match uncertainty. The evaluation is site
 hold-out: train on Jezero (LCAM and Down-Look) and test on Gale (MARDI), and the reverse. A component is adopted only
 if it beats the best existing head on the held-out site, in metres, in replay, and in NEES.
 
