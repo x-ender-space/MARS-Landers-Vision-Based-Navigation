@@ -323,6 +323,14 @@ top-1 against 62\,\% for DINOv2-L. Measured in metres against SPICE, however, th
 within a 50\,km prior the median error was 40\,km for the Mars FM and 43\,km for DINOv2-L, roughly the chance level for that
 disk. This single measurement redirected the programme from embedding matching to geometry.
 
+\paragraph{Altitude range.} The embedding is also useful only high in the descent. In the km-scale acquisition test
+of Section~\ref{sec:fmroles}, broken down by altitude (LCAM, 1\,km prior), Mars-FM retrieval placed its coarse
+estimate within a quarter footprint of the truth on 100\,\% of frames between 1.8 and 7\,km, 40\,\% between 1 and
+1.8\,km, 10\,\% between 0.6 and 1\,km and none of the frames below 0.6\,km. Masked correlation achieved 90--100\,\%
+in every band. Low in the descent a frame covers only a few hundred metres, and many map tiles then share a similar
+global embedding, whereas correlation still matches the exact pixel pattern. The bands below 1\,km rest on only six
+LCAM frames, so these figures indicate a trend, not a precise threshold.
+
 \begin{figure}[t]\centering
 \includegraphics[width=\linewidth]{figs/fig_fm.png}
 \caption{(a) FM adaptation lineage on a 2000-tile CTX gallery, each step adding to the previous one. The last step is the Mars FM. Same-modal: hard-augmentation R@1. Cross-modal:
