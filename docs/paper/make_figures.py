@@ -138,14 +138,14 @@ def fig_timing():
     from velarya.bench.m2020 import load_spice, M2020Paths
 
     load_spice(M2020Paths())
-    files = sorted(os.listdir("/mnt/mars-trn/corpus/raw/m2020_lcam"))
+    files = sorted(f for f in os.listdir("/mnt/mars-trn/corpus/raw/m2020_lcam") if f.startswith("ELM_") and f.endswith(".png"))  # skip macOS ._ files
     dec, tic = [], []
     for fn in files:
         b = fn.split("_")
         sec, frac = int(b[2]), b[3][:3]
         tic.append(sp.scs2e(-168, f"{sec}.{frac}"))
         dec.append(sp.scs2e(-168, f"{sec}.{int(round(int(frac) / 1000 * 65536))}"))
-    dec, tic = np.sort(dec), np.sort(tic)
+    dec, tic = np.unique(dec), np.unique(tic)  # one entry per frame
     fig, axs = plt.subplots(1, 2, figsize=(7.2, 2.5))
     n = 30
     axs[0].plot(np.diff(tic)[:n], "o-", ms=3, color=PAL["none"], label="fraction read as 1/65536 ticks")
@@ -186,14 +186,16 @@ def fig_heads():
     axs[0].legend(fontsize=6.3, loc="upper left")
     bins = [(60, 500), (500, 1500), (1500, 4000), (4000, 15000)]
     labs = ["0.06–0.5", "0.5–1.5", "1.5–4", "4–15"]
-    sel = [("pose_lcn", PAL["pose"]), ("match_sift", PAL["sift"]), ("match_loftr", PAL["loftr"]), ("nadir_v1_clay", PAL["nadirclay"])]
+    sel = [("pose_lcn", PAL["pose"], "direct alignment (LCN)"), ("match_sift", PAL["sift"], "SIFT"),
+           ("match_loftr", PAL["loftr"], "LoFTR"), ("nadir_v1_clay", PAL["nadirclay"], "nadir 2-D + DINOv2-L lock")]
     w = 0.2
-    for j, (k, col) in enumerate(sel):
+    for j, (k, col, blab) in enumerate(sel):
         med = []
         for lo, hi in bins:
             e = [r["err_h"] for r in R[k] if r["status"] == "fix" and lo <= r["agl"] < hi]
             med.append(np.median(e) if e else np.nan)
-        axs[1].bar(np.arange(4) + (j - 1.5) * w, med, w, color=col)
+        axs[1].bar(np.arange(4) + (j - 1.5) * w, med, w, color=col, label=blab)
+    axs[1].legend(fontsize=6.3, loc="upper left")
     axs[1].set_yscale("log")
     axs[1].set_xticks(range(4))
     axs[1].set_xticklabels(labs)
@@ -260,7 +262,7 @@ def fig_ins():
 # ---------------------------------------------------------------- fig: FM roles
 def fig_fm():
     fig, axs = plt.subplots(1, 3, figsize=(7.4, 2.9), gridspec_kw={"width_ratios": [1.3, 1, 1]})
-    models = ["DINOv2-L", "MAE", "DINO", "v2-core", "v2+iBOT", "RC"]
+    models = ["DINOv2-L", "MAE", "DINO", "DINOv2 recipe", "+ iBOT", "+ descent aug."]
     hard = [46.0, 4.2, 9.6, 62.5, 56.8, 64.5]
     c10 = [35.1, np.nan, np.nan, 30.5, 24.0, 34.4]
     x = np.arange(len(models))
@@ -275,8 +277,8 @@ def fig_fm():
     S = json.load(open(f"{V2}/results/fm_in_pose_summary.json"))
     Sft = json.load(open(f"{V2}/results/fm_in_pose_ft_summary.json"))
     base = json.load(open(f"{V2}/results/heads_summary.json"))["summary"]["pose_lcn"]
-    items = [("LCN", base), ("LCN+RC", S["pose_lcn_fmrc"]), ("LCN+DINOv2-L", S["pose_lcn_fmclay"]),
-             ("LCN+RC-ft", Sft["pose_lcn_fmrc_ft"]), ("RC", S["pose_fmrc"]), ("DINOv2-L", S["pose_fmclay"]), ("RC-ft", Sft["pose_fmrc_ft"])]
+    items = [("LCN", base), ("LCN + Mars FM", S["pose_lcn_fmrc"]), ("LCN + DINOv2-L", S["pose_lcn_fmclay"]),
+             ("LCN + adapter", Sft["pose_lcn_fmrc_ft"]), ("Mars FM", S["pose_fmrc"]), ("DINOv2-L", S["pose_fmclay"]), ("adapter", Sft["pose_fmrc_ft"])]
     cols = [PAL["pose"]] + [PAL["fm"]] * 3 + ["#b9a5d6"] * 3
     axs[1].barh([k for k, _ in items][::-1], [v["median_m"] for _, v in items][::-1], color=cols[::-1])
     for yy, (_, v) in enumerate(items[::-1]):
@@ -286,8 +288,8 @@ def fig_fm():
     axs[1].set_xlabel("median single-frame error (m)")
     axs[1].set_title("(b) FM tokens as alignment channels", fontsize=8)
     A = json.load(open(f"{V2}/results/acquisition_v2_summary.json"))
-    meths = [("corr", "correlation", PAL["corr"]), ("retr_rc", "RC fp16", PAL["fm"]), ("retr_clay", "DINOv2-L fp16", PAL["clay"]),
-             ("retr_rcft", "RC-ft fp16", PAL["pose"]), ("retr_rcft_q", "RC-ft int8-128", PAL["pose2"]), ("retr_rc_q", "RC int8-128", "#b9a5d6")]
+    meths = [("corr", "correlation", PAL["corr"]), ("retr_rc", "Mars FM fp16", PAL["fm"]), ("retr_clay", "DINOv2-L fp16", PAL["clay"]),
+             ("retr_rcft", "ft head fp16", PAL["pose"]), ("retr_rcft_q", "ft head int8-128", PAL["pose2"]), ("retr_rc_q", "Mars FM int8-128", "#b9a5d6")]
     for i, sg in enumerate([1000, 3000, 8000]):
         for j, (k, lab, col) in enumerate(meths):
             v = A["results"][f"{k}@{sg}"]["final_lt50"]
@@ -296,7 +298,7 @@ def fig_fm():
     axs[2].set_xticklabels(["σ=1 km", "σ=3 km", "σ=8 km"], fontsize=7)
     axs[2].set_ylabel("final fix within 50 m (%)")
     axs[2].set_ylim(0, 100)
-    axs[2].legend(fontsize=5.6, ncol=2, loc="upper center")
+    axs[2].legend(fontsize=5.6, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.16), frameon=False)
     axs[2].set_title("(c) km-scale acquisition", fontsize=8)
     fig.tight_layout()
     save(fig, "fig_fm")
