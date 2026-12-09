@@ -43,7 +43,11 @@ def main():
     ap.add_argument("--models", default="rc,clay")
     ap.add_argument("--adapter", default=None, help="fine-tuned retrieval head for RC (adds model 'rcft')")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--bands", default=None, help="altitude bands as lo-hi,lo-hi (m AGL); default BANDS")
     args = ap.parse_args()
+    global BANDS
+    if args.bands:
+        BANDS = [tuple(int(x) for x in b.split("-")) for b in args.bands.split(",")]
     from velarya.fm.dense import FrozenViT
 
     summ = json.load(open(os.path.join(OUT, "heads_summary.json")))

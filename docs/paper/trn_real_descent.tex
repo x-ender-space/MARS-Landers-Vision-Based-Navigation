@@ -337,8 +337,7 @@ on orbital data, int8-128 its 128-byte compressed code.}
 \label{sec:align}
 \subsection{Camera-frame map rendering}
 Rather than cropping a north-up nadir patch, we render the map as the camera would see it. The renderer is our own
-ray caster (NumPy/PyTorch); no external graphics engine such as Blender is used, because the reference must be
-reproducible pixel-for-pixel from the calibrated camera model and must run beside the navigator. Each pixel takes
+ray caster (NumPy/PyTorch). Each pixel takes
 the orthomosaic value where its ray meets the DTM, so the reference keeps the orbital illumination baked into the
 orthomosaic; Hapke-shaded renders \cite{hapke1981} were used only to generate synthetic training views
 (Section~\ref{sec:fmroles}). For each pixel the ray
@@ -630,7 +629,7 @@ earlier fixes keep the prior tight.
 \end{equation}
 with $L=24$, $d=1024$, $T=37^2+5$, $p=14$ and $c=3$, about $1.0\times10^{12}$ (29\,ms in bf16 on the development GPU).
 Direct alignment costs about 0.1\,GFLOP per fix and correlation 0.4--2.8\,GFLOP. The storage advantage of compressed
-embeddings is real (Fig.~\ref{fig:storage}a), but onboard it is bought with roughly 600 times more compute per query than correlation at the median search size (360--2500 times over its range),
+embeddings is real (Fig.~\ref{fig:storage}a), but onboard it is bought with roughly 600 times more compute per query than correlation (1.0\,TFLOP against 1.7\,GFLOP at the 3\,km prior; 370--2600 times across the 1--8\,km priors),
 unless the encoder is distilled to the 1--5\,GFLOP class.
 
 \begin{figure}[t]\centering
@@ -699,7 +698,7 @@ u^\ell=\pi\big(\tilde R^{\top}(\bm X(u^r)-\tilde{\bm C})\big),
 \label{eq:gtflow}
 \end{equation}
 giving about $10^4$ correspondences per pair. The backbone is the Mars FM (initialised, not trained from scratch,
-because the Mars corpus is orders of magnitude smaller than the pre-training data of the Earth model). A coarse head
+because the Mars corpus is orders of magnitude smaller than DINOv2's pre-training data). A coarse head
 computes dual-softmax probabilities on the $37{\times}37$ token grid,
 \begin{equation}
 P_{ij}=\operatorname{softmax}_i\!\Big(\frac{\langle\bm f^\ell_i,\bm f^r_j\rangle}{\tau}\Big)\operatorname{softmax}_j\!\Big(\frac{\langle\bm f^\ell_i,\bm f^r_j\rangle}{\tau}\Big),\qquad
