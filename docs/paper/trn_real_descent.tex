@@ -82,7 +82,7 @@ trajectory and attitude. TRN: terrain-relative navigation. ZNCC: zero-mean norma
 SIFT, LoFTR, LightGlue and RoMa are image matchers (Section~\ref{sec:related}).
 
 Table~\ref{tab:system} lists every component of the system, with its architecture, its size and whether it is part
-of the recommended navigation chain.
+of the recommended navigation chain; Fig.~\ref{fig:arch} draws the learned components with their tensor shapes.
 
 \begin{table}[t]\centering\footnotesize
 \caption{System composition. Parameter counts are for trainable or stored weights; ``in chain'' marks the components of
@@ -108,10 +108,22 @@ Dense matcher (next step) & Frozen Mars-FM tokens. Coarse: Linear $1024{\to}512$
 \end{table}
 
 \begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_arch.png}
+\caption{The learned components of Table~\ref{tab:system}, with tensor shapes. One frozen backbone turns an image
+(descent frame or map render) into $37{\times}37$ patch tokens. The retrieval head pools them into a 128-byte code per
+map tile for km-scale acquisition. The dense matcher (next step) is applied with shared weights to the live frame and
+the reference render: coarse features give matches on the token grid by dual-softmax, and the fine branch, which fuses
+upsampled tokens with a CNN on the raw image, refines each match to sub-pixel accuracy in a $7{\times}7$ window centred
+on it. Blue boxes are outputs. The dense adapter of Table~\ref{tab:system} is omitted because it was not adopted.}
+\label{fig:arch}
+\end{figure}
+
+\begin{figure}[t]\centering
 \includegraphics[width=0.95\linewidth]{figs/fig_pipeline.png}
 \caption{Navigation chain. The prior (position and covariance) from the inertial navigator selects the acquisition
 window and the pose at which the map is rendered. A vision head turns the real frame into a metric fix. The
-$\chi^2$ gate and fault isolation decide whether the fix is fused.}
+$\chi^2$ gate and fault isolation decide whether the fix is fused. Acquisition (dashed) runs only when the prior is
+too wide for the vision head; its coarse position sets the pose at which the map is rendered.}
 \label{fig:pipeline}
 \end{figure}
 

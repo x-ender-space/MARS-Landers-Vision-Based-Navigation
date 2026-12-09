@@ -58,8 +58,9 @@ def fig_pipeline():
         "acq": (X[2], YM, "Acquisition\n(retrieval / corr.)"), "render": (X[3], YM, "Map render at\nprior pose"),
         "imu": (X[0], YB, "IMU · Doppler\n· altimeter"), "ins": (X[4], YB, "Error-state\nINS"),
     }
-    for x, y, t in boxes.values():
-        ax.add_patch(plt.Rectangle((x, y), W, H, fc="#f3efe9", ec=MUTED, lw=0.8, zorder=2))
+    for k, (x, y, t) in boxes.items():
+        ax.add_patch(plt.Rectangle((x, y), W, H, fc="#f3efe9", ec=MUTED, lw=0.8, zorder=2,
+                                   ls=(0, (3, 2)) if k == "acq" else "-"))
         ax.text(x + W / 2, y + H / 2, t, ha="center", va="center", fontsize=7.3, color=INK, zorder=3)
 
     def L(b, side):
@@ -82,8 +83,9 @@ def fig_pipeline():
     lab(0.495, YT + H / 2 + 0.05, "live frame + camera model")
     arrow(L("head", "r"), L("gate", "l"))
     arrow(L("acq", "r"), L("render", "l"))
+    lab(X[2] + W / 2, YM + H + 0.04, "only when the prior is wide")
     arrow(L("render", "t"), L("head", "b"))
-    lab(X[3] + W / 2 - 0.008, (YM + H + YT) / 2, "reference image + 3-D points", ha="right")
+    lab(X[3] + W / 2 + 0.008, (YM + H + YT) / 2, "reference image\n+ 3-D points", ha="left")
     gx = L("gate", "b")[0]
     arrow(L("gate", "b"), (gx, YB + H))
     lab(gx + 0.005, (YM + YM + H) / 2, "accepted fix", ha="left")
@@ -100,6 +102,81 @@ def fig_pipeline():
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     save(fig, "fig_pipeline")
+
+
+# ---------------------------------------------------------------- fig: learned models (architecture)
+def fig_arch():
+    """Learned components with tensor shapes; grid sized so every label fits its box."""
+    fig, ax = plt.subplots(figsize=(7.6, 3.4))
+    ax.axis("off")
+    FS = 5.7
+    AR = dict(arrowstyle="-|>", color=MUTED, lw=0.8, shrinkA=0, shrinkB=0)
+
+    def box(x0, x1, yc, h, t, out=False):
+        ax.add_patch(plt.Rectangle((x0, yc - h / 2), x1 - x0, h, fc="#e6eef3" if out else "#f3efe9",
+                                   ec=MUTED, lw=0.8, zorder=2))
+        ax.text((x0 + x1) / 2, yc, t, ha="center", va="center", fontsize=FS, color=INK, zorder=3, linespacing=1.25)
+
+    def arrow(a, b):
+        ax.annotate("", b, a, arrowprops=AR, zorder=1)
+
+    def line(pts):
+        xs, ys = zip(*pts)
+        ax.plot(xs, ys, color=MUTED, lw=0.8, zorder=1)
+
+    def group(x0, x1, y0, y1, title):
+        ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fc="#eef1f5", ec="#c9ced6", lw=0.6, zorder=0))
+        ax.text(x0 + 0.1, y1 - 0.1, title, ha="left", va="top", fontsize=FS, color=MUTED, style="italic")
+
+    A, B, C, D = (7.95, 10.95), (11.25, 13.45), (13.7, 15.75), (16.0, 18.05)
+    YR, YC, YF, YS = 6.0, 4.0, 2.45, 0.85
+    group(7.8, 18.2, 5.25, 6.95, "Retrieval head · 0.66 M parameters")
+    group(7.8, 18.2, 0.05, 5.0, "Dense matcher (next step) · 1.14 M trainable parameters")
+    group(2.17, 5.5, 2.75, 5.3, "Mars FM backbone · frozen")
+    box(0.0, 2.05, YC, 1.25, "Image 518²\ndescent frame\nor map render")
+    box(2.3, 5.4, YC, 1.65, "ViT-L/14 + 4 registers\n24 blocks, d = 1024\n16 heads, MLP 4096\n304.4 M parameters")
+    box(5.6, 7.55, YC, 0.9, "patch tokens\n37×37×1024")
+    arrow((2.05, YC), (2.3, YC))
+    arrow((5.4, YC), (5.6, YC))
+    bx = 7.72
+    line([(7.55, YC), (bx, YC)])
+    line([(bx, YF), (bx, YR)])
+    # retrieval
+    box(*A, YR, 1.05, "GeM pooling, p = 3\nMLP 1024→512→256\nGELU, ℓ2-norm")
+    box(*B, YR, 0.75, "PCA-128, int8")
+    box(*D, YR, 0.75, "128-byte\ntile code", out=True)
+    arrow((bx, YR), (A[0], YR))
+    arrow((A[1], YR), (B[0], YR))
+    arrow((B[1], YR), (D[0], YR))
+    # coarse
+    box(*A, YC, 0.8, "MLP 1024→512→256\nGELU, ℓ2-norm")
+    box(*B, YC, 0.8, "coarse features\n37×37×256")
+    box(*C, YC, 0.8, "dual-softmax,\nmutual NN")
+    box(*D, YC, 0.8, "coarse\nmatches", out=True)
+    arrow((bx, YC), (A[0], YC))
+    for p_, q_ in ((A, B), (B, C), (C, D)):
+        arrow((p_[1], YC), (q_[0], YC))
+    # fine
+    box(*A, YF, 0.8, "Conv 1×1, 1024→96\nupsample 37→128")
+    box(*A, YS, 1.25, "CNN stem, 512² input\nConv 5×5/2, 1→32\nConv 3×3/2, 32→64\nConv 3×3, 64→64")
+    ym = (YF + YS) / 2
+    box(*B, ym, YF - YS + 0.9, "fusion\nConv 3×3\n160→128\nGELU\nConv 3×3\n128→128\nℓ2-norm")
+    box(*C, ym, 1.05, "fine features\n128×128×128\nstride 4 px")
+    box(*D, ym, 1.25, "soft-argmax,\n7×7 window\n→ sub-pixel\nmatch + σ²", out=True)
+    arrow((bx, YF), (A[0], YF))
+    arrow((A[1], YF), (B[0], YF))
+    arrow((A[1], YS), (B[0], YS))
+    arrow((B[1], ym), (C[0], ym))
+    arrow((C[1], ym), (D[0], ym))
+    xd = (D[0] + D[1]) / 2
+    arrow((xd, YC - 0.4), (xd, ym + 0.625))
+    ax.text(xd - 0.1, (YC - 0.4 + ym + 0.625) / 2, "window\ncentres", fontsize=FS - 0.5, color=MUTED, ha="right", va="center")
+    # raw image feeds the CNN stem
+    line([(1.025, YC - 0.625), (1.025, YS), (A[0] - 0.01, YS)])
+    arrow((A[0] - 0.2, YS), (A[0], YS))
+    ax.set_xlim(-0.05, 19.4)
+    ax.set_ylim(-0.05, 7.05)
+    save(fig, "fig_arch")
 
 
 # ---------------------------------------------------------------- fig: geometry (real vs renders at truth)
@@ -404,7 +481,7 @@ def fig_demo():
 
 
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["pipeline", "geometry", "timing", "heads", "sites", "ins", "fm", "storage", "mc", "demo"]
+    which = sys.argv[1:] or ["pipeline", "arch", "geometry", "timing", "heads", "sites", "ins", "fm", "storage", "mc", "demo"]
     for w in which:
         try:
             globals()[f"fig_{w}"]()
