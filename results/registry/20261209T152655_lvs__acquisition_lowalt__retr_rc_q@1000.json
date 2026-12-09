@@ -1,0 +1,34 @@
+{
+  "artifacts": {},
+  "config": {
+    "bands": [
+      [
+        300,
+        600
+      ],
+      [
+        600,
+        1000
+      ]
+    ],
+    "n_px": 128,
+    "seeds": 2
+  },
+  "created": "2026-12-09T15:26:55+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "coarse_median_m": 3406.134309985505,
+    "coarse_within_half_footprint": 0.0,
+    "confident_wrong": 0.75,
+    "final_lt50": 0.16666666666666666,
+    "final_median_m": 3202.3414575633956,
+    "fix_rate": 0.9166666666666666,
+    "gflop_per_query": 1017.108578304,
+    "n": 12,
+    "time_s_median": 0.0003008842468261719
+  },
+  "name": "lvs/acquisition_lowalt/retr_rc_q@1000",
+  "notes": ""
+}

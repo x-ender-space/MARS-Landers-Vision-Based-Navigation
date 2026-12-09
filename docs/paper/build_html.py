@@ -80,6 +80,7 @@ def inline(s):
     s = html.escape(s, quote=False)
     s = re.sub(r"\\cite\{(.*?)\}", lambda m: "[" + ", ".join(
         f'<a href="#ref-{k.strip()}">{cnum[k.strip()]}</a>' for k in m.group(1).split(",")) + "]", s)
+    s = re.sub(r"\\path\{([^{}]*)\}", lambda m: f'<code>{m.group(1)}</code>', s)
     s = re.sub(r"\\url\{([^{}]*)\}", lambda m: f'<a href="{m.group(1)}">{m.group(1)}</a>', s)
     s = re.sub(r"\\eqref\{(.*?)\}", lambda m: f'(<a href="#{m.group(1)}">{labels.get(m.group(1), "?")}</a>)', s)
     s = re.sub(r"\\ref\{(.*?)\}", lambda m: f'<a href="#{m.group(1)}">{labels.get(m.group(1), "?")}</a>', s)
@@ -92,6 +93,7 @@ def inline(s):
     s = s.replace("\\'c", "ć").replace("\\'e", "é").replace("\\`a", "à")
     s = re.sub(r"\\label\{.*?\}", "", s)
     s = re.sub(r"\\(small|centering|noindent)\b", "", s)
+    s = re.sub(r"\\setlength\{\\tabcolsep\}\{[^}]*\}", "", s)
     return restore(s).strip()
 
 
@@ -277,6 +279,7 @@ figcaption {{ max-width: var(--measure); margin: 10px auto 0; font-size: 14.5px;
 figure.tbl figcaption {{ margin: 0 auto 10px; }}
 .tablewrap {{ overflow-x: auto; max-width: 100%; }}
 td a {{ overflow-wrap: anywhere; word-break: break-all; }}
+code {{ overflow-wrap: anywhere; }}
 table {{ border-collapse: collapse; margin: 0 auto; font-size: 14px; font-variant-numeric: tabular-nums; background: var(--paper); }}
 th, td {{ padding: 6px 12px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }}
 th:first-child, td:first-child {{ text-align: left; }} th {{ background: var(--tbl-head); font-weight: 600; font-family: var(--f-body); }}

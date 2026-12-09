@@ -1,0 +1,22 @@
+{
+  "artifacts": {},
+  "config": {
+    "map_tie": 10.0,
+    "seeds": 5
+  },
+  "created": "2026-12-09T17:53:26+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 175.72277344390628,
+    "final_sigma_h_m": 10.007050115578934,
+    "terminal_median_m": 175.617407495838,
+    "terminal_nees_h_mean": 265.32047485914546,
+    "terminal_p90_m": 201.31046616672177,
+    "vision_accepted": 137.0,
+    "vision_attempts": 163.0
+  },
+  "name": "m2020_rdcam/sequence/pose_lcn",
+  "notes": ""
+}

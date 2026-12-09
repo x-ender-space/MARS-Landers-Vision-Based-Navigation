@@ -23,7 +23,7 @@ sys.path.insert(0, f"{CODE}/scripts/v2")
 INK, MUTED, GRID = "#22252b", "#6b7079", "#d9dbe0"
 PAL = {"pose": "#b5562b", "pose2": "#d99060", "sift": "#2f6f8f", "loftr": "#4d8f5a", "roma": "#8a6fb0",
        "lightglue": "#7a8f2f", "zncc": "#9a9a9a", "nadir": "#5a5a5a", "nadirclay": "#3a3a3a", "none": "#9aa0a8",
-       "vision": "#b5562b", "fm": "#6a4fa0", "clay": "#3f7f9f", "corr": "#2f6f8f"}
+       "vision": "#b5562b", "fm": "#6a4fa0", "clay": "#c9a227", "corr": "#2f6f8f"}
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": INK,
                      "xtick.color": INK, "ytick.color": INK, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
                      "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False, "savefig.dpi": 220,
@@ -131,9 +131,10 @@ class _Diag:
         self.ax.text(x, y, t, ha=ha, va="center", fontsize=self.fs - 0.5, color=MUTED, zorder=3)
 
 
-def _backbone(d, YC, gy0, gy1):
+def _backbone(d, YC, gy0, gy1, img_label="Image 518²\ndescent frame\nor map render"):
+    IMG_LABEL = img_label
     d.group(2.17, 5.5, gy0, gy1, "Mars FM backbone · frozen")
-    d.box(0.0, 2.05, YC, 1.25, "Image 518²\ndescent frame\nor map render")
+    d.box(0.0, 2.05, YC, 1.25, IMG_LABEL)
     d.box(2.3, 5.4, YC, 1.65, "ViT-L/14 + 4 registers\n24 blocks, d = 1024\n16 heads, MLP 4096\n304.4 M parameters")
     d.box(5.6, 7.55, YC, 0.9, "patch tokens\n37×37×1024")
     d.arrow((2.05, YC), (2.3, YC))
@@ -149,9 +150,9 @@ def fig_arch_retr():
     ax.axis("off")
     d = _Diag(ax)
     YC = 1.2
-    _backbone(d, YC, 0.05, 2.65)
+    _backbone(d, YC, 0.05, 2.65, "Image 518²\nlive frame\nor map tile")
     d.group(7.8, 18.2, 0.05, 2.65, "Retrieval head · 0.66 M parameters")
-    d.box(*A_, YC, 1.05, "GeM pooling, p = 3\nMLP 1024→512→256\nGELU, ℓ2-norm")
+    d.box(*A_, YC, 1.05, "signed GeM, p = 3\nMLP 1024→512→256\nGELU, ℓ2-norm")
     d.box(*B_, YC, 0.75, "PCA-128, int8")
     d.box(*D_, YC, 0.75, "128-byte\ntile code", out=True)
     d.arrow((7.55, YC), (A_[0], YC))
@@ -168,7 +169,7 @@ def fig_arch_dense():
     ax.axis("off")
     d = _Diag(ax)
     YC, YF, YS = 4.0, 2.45, 0.85
-    _backbone(d, YC, 2.75, 5.3)
+    _backbone(d, YC, 2.75, 5.3, "Image\n518² → ViT\n512² → CNN")
     d.group(7.8, 18.2, 0.05, 5.0, "Dense matcher (next step) · 1.14 M trainable parameters")
     bx = 7.72
     d.line([(7.55, YC), (bx, YC)])
@@ -334,7 +335,7 @@ def fig_timing():
     axs[1].plot(dt, sc, "o-", ms=3, color=PAL["loftr"])
     axs[1].axvline(-2.9, color=MUTED, ls="--", lw=0.8)
     axs[1].set_xlabel("image-time offset Δt (s)")
-    axs[1].set_ylabel("real–render agreement")
+    axs[1].set_ylabel("mean ZNCC, real vs render")
     axs[1].set_title("(b) MARDI image-time offset", fontsize=9)
     fig.tight_layout()
     save(fig, "fig_timing")
@@ -372,6 +373,7 @@ def fig_heads():
         axs[1].bar(np.arange(4) + (j - 1.5) * w, med, w, color=col, label=blab)
     axs[1].legend(fontsize=6.3, loc="upper left")
     axs[1].set_yscale("log")
+    axs[1].set_ylim(3, None)
     axs[1].set_xticks(range(4))
     axs[1].set_xticklabels(labs)
     axs[1].set_xlabel("altitude above ground (km)")
@@ -386,9 +388,9 @@ def fig_sites():
     fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.4), sharey=True)
     bins = [(60, 500), (500, 1500), (1500, 4000), (4000, 15000)]
     labs = ["0.06–0.5", "0.5–1.5", "1.5–4", "4–15"]
-    sets = [("LCAM (Jezero)", f"{V2}/results/heads_rows.json", [("pose_lcn", "direct", PAL["pose"]), ("match_sift", "SIFT", PAL["sift"]), ("match_loftr", "LoFTR", PAL["loftr"])]),
-            ("Down-Look (Jezero)", f"{V2}/results_sites/m2020_rdcam_rows.json", [("pose_lcn", "direct", PAL["pose"]), ("match_sift", "SIFT", PAL["sift"]), ("match_loftr", "LoFTR", PAL["loftr"])]),
-            ("MARDI (Gale)", f"{V2}/results_sites/msl_mardi_rows.json", [("pose_lcn", "direct", PAL["pose"]), ("match_loftr", "LoFTR", PAL["loftr"])])]
+    sets = [("LCAM (Jezero)", f"{V2}/results/heads_rows.json", [("pose_lcn", "direct alignment", PAL["pose"]), ("match_sift", "SIFT", PAL["sift"]), ("match_loftr", "LoFTR", PAL["loftr"])]),
+            ("Down-Look (Jezero)", f"{V2}/results_sites/m2020_rdcam_rows.json", [("pose_lcn", "direct alignment", PAL["pose"]), ("match_sift", "SIFT", PAL["sift"]), ("match_loftr", "LoFTR", PAL["loftr"])]),
+            ("MARDI (Gale)", f"{V2}/results_sites/msl_mardi_rows.json", [("pose_lcn", "direct alignment", PAL["pose"]), ("match_loftr", "LoFTR", PAL["loftr"])])]
     for ax, (title, path, heads) in zip(axs, sets):
         R = json.load(open(path))
         w = 0.8 / len(heads)
@@ -412,7 +414,7 @@ def fig_sites():
 # ---------------------------------------------------------------- fig: INS replay
 def fig_ins():
     fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.7), sharex=False)
-    for ax, (site, title) in zip(axs, [("lvs", "LCAM · Jezero · direct alignment"),
+    for ax, (site, title) in zip(axs, [("lvs", "LCAM · Jezero · direct alignment (grad.)"),
                                        ("m2020_rdcam", "Down-Look · Jezero · SIFT"), ("msl_mardi", "MARDI · Gale · LoFTR")]):
         T = json.load(open(f"{V2}/paper_data/tracks_{site}.json"))
         for name, col in (("none", PAL["none"]), ("vision", PAL["vision"])):
@@ -441,7 +443,7 @@ def fig_fm():
     hard = [46.0, 4.2, 9.6, 62.5, 56.8, 64.5]
     c10 = [35.1, np.nan, np.nan, 30.5, 24.0, 34.4]
     x = np.arange(len(models))
-    axs[0].bar(x - 0.2, hard, 0.4, color=PAL["clay"], label="same-modal hard-aug R@1")
+    axs[0].bar(x - 0.2, hard, 0.4, color="#3f7f9f", label="same-modal hard-aug R@1")
     axs[0].bar(x + 0.2, c10, 0.4, color=PAL["fm"], label="cross-modal R@1, C=10")
     axs[0].set_xticks(x)
     axs[0].set_xticklabels(models, fontsize=6.5, rotation=30, ha="right")
@@ -491,7 +493,8 @@ def fig_storage():
     axs[0].bar(x + 0.27, [pr[b]["db_rcft_int8_MB"] for b in bands], 0.27, color=PAL["pose"], label="embeddings int8 (128 B)")
     axs[0].set_yscale("log")
     axs[0].set_xticks(x)
-    axs[0].set_xticklabels([b.replace("-", "–") + " m" for b in bands], fontsize=7)
+    axs[0].set_xticklabels([f"{int(b.split('-')[0]) / 1000:.1f}–{int(b.split('-')[1]) / 1000:.1f}" for b in bands], fontsize=7)
+    axs[0].set_xlabel("altitude band (km AGL)")
     axs[0].set_ylabel("onboard size, 20×20 km site (MB)")
     axs[0].legend(fontsize=6.5)
     axs[0].set_title("(a) per altitude band, measured", fontsize=8)
@@ -528,21 +531,18 @@ def fig_mc():
     ax.set_xscale("log")
     ax.set_xlabel("landing miss to aimpoint (m)")
     ax.set_ylabel("fraction of 1000 trials")
-    ax.legend(fontsize=6, loc="upper left")
+    ax.legend(fontsize=6, loc="lower right")
+    ax.set_ylim(0, 1.02)
     save(fig, "fig_montecarlo")
 
 
 # ---------------------------------------------------------------- fig: demo frame
 def fig_demo():
-    import imageio.v2 as iio
+    """Still frame rendered by scripts/v2/demo_navigation_real.py --site m2020_rdcam --still 0.6 (paper-size fonts)."""
+    import shutil
 
-    r = iio.get_reader(f"{V2}/demo/navigation_real_m2020_rdcam.mp4")
-    n = r.count_frames()
-    im = r.get_data(int(n * 0.6))
-    fig, ax = plt.subplots(figsize=(7.2, 4.05))
-    ax.imshow(im)
-    ax.axis("off")
-    save(fig, "fig_demo")
+    shutil.copy(f"{V2}/demo/still_m2020_rdcam.png", f"{OUT}/fig_demo.png")
+    print("wrote fig_demo", flush=True)
 
 
 if __name__ == "__main__":

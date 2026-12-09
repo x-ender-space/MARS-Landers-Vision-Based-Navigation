@@ -29,6 +29,9 @@ for site in ("lvs", "m2020_rdcam", "msl_mardi"):
         print(site, name, "done", flush=True)
     json.dump(res, open(f"{OUT}/tracks_{site}.json", "w"))
 
+if "--tracks-only" in sys.argv:
+    print("DONE", flush=True)
+    sys.exit(0)
 rows = json.load(open("/mnt/mars-trn/v2/results/heads_rows.json"))
 tied = EmpiricalVision.from_rows(rows["pose_grad"], name="tied")
 tied.map_tie_sigma_m = 10.0 / np.sqrt(2)

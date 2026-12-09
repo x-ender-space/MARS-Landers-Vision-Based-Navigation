@@ -1,0 +1,22 @@
+{
+  "artifacts": {},
+  "config": {
+    "map_tie": 10.0,
+    "seeds": 5
+  },
+  "created": "2026-12-09T17:44:16+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 4.760718792646835,
+    "final_sigma_h_m": 10.008092841522958,
+    "terminal_median_m": 4.7499595845573745,
+    "terminal_nees_h_mean": 2.7375271716639493,
+    "terminal_p90_m": 30.385294820096185,
+    "vision_accepted": 134.0,
+    "vision_attempts": 163.0
+  },
+  "name": "m2020_rdcam/sequence/match_sift",
+  "notes": ""
+}

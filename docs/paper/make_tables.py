@@ -111,7 +111,7 @@ meth = [("corr", "FFT correlation"), ("retr_rc", "Mars FM, fp16"), ("retr_clay",
         ("retr_rcft_q", "Fine-tuned head, int8-128"), ("retr_rc_q", "Mars FM, int8-128"), ("hyb_rcft", "Fine-tuned + local corr.")]
 b = ["\\begin{tabular}{lrrrrrrr}", "\\toprule",
      "& \\multicolumn{3}{c}{final median (m)} & \\multicolumn{3}{c}{within 50\\,m (\\%)} & GFLOP\\\\",
-     "Method & 1 km & 3 km & 8 km & 1 km & 3 km & 8 km & /query\\\\", "\\midrule"]
+     "Prior $\\sigma$ & 1 km & 3 km & 8 km & 1 km & 3 km & 8 km & (3 km)\\\\", "\\midrule"]
 for k, l in meth:
     ms = [M(f"lvs/acquisition_v2/{k}@{s}") for s in (1000, 3000, 8000)]
     b.append(f"{l} & " + " & ".join(f(m['final_median_m']) for m in ms) + " & "
@@ -130,15 +130,15 @@ b += ["\\bottomrule", "\\end{tabular}"]
 write("tab_mc", "\n".join(b))
 
 # ---- coarse-search (wide prior) ablation
-b = ["\\begin{tabular}{lrrr}", "\\toprule", "Coarse stage ($\\sigma=600$\\,m) & median & $<$50\\,m & conf.-wrong\\\\", "\\midrule"]
-for k, l in (("no_search", "none"), ("search_zncc", "appearance search"), ("search_fm_rc", "Mars-FM embedding search")):
+b = ["\\begin{tabular}{lrrr}", "\\toprule", "Coarse stage ($\\sigma=600$\\,m) & median (m) & $<$50\\,m (\\%) & conf.-wrong (\\%)\\\\", "\\midrule"]
+for k, l in (("no_search", "none"), ("search_zncc", "ZNCC candidate search"), ("search_fm_rc", "Mars-FM embedding search")):
     m = M(f"lvs/fm_ablation/{k}")
     b.append(f"{l} & {f(m.get('median_m'))} & {pct(m.get('frac_lt50'))} & {pct(m['confident_wrong_rate'])}\\\\")
 b += ["\\bottomrule", "\\end{tabular}"]
 write("tab_wide", "\n".join(b))
 # ---- FM v3 phase 1 (site hold-out)
-rows = [("Dense matcher v3 (phase 1)", "Jezero (LCAM+Down-Look)", "Gale (MARDI)", "fm3/jz2gale/msl_mardi"),
-        ("Dense matcher v3 (phase 1)", "Gale (MARDI)", "Jezero (LCAM)", "fm3/gale2jz/lvs"),
+rows = [("Dense matcher (phase 1)", "Jezero (LCAM+Down-Look)", "Gale (MARDI)", "fm3/jz2gale/msl_mardi"),
+        ("Dense matcher (phase 1)", "Gale (MARDI)", "Jezero (LCAM)", "fm3/gale2jz/lvs"),
         ("LoFTR, coarse fine-tuned", "Jezero (LCAM+Down-Look)", "Gale (MARDI)", "fm3/loftr_jz2gale/msl_mardi")]
 b = ["\\begin{tabular}{lllrrrrr}", "\\toprule",
      "Model & trained on & tested on & fix & median & $<$25\\,m & INS terminal & NEES\\\\", "\\midrule"]

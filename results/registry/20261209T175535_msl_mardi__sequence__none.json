@@ -1,0 +1,22 @@
+{
+  "artifacts": {},
+  "config": {
+    "map_tie": 10.0,
+    "seeds": 5
+  },
+  "created": "2026-12-09T17:55:35+0100",
+  "git_commit": "ecc735c",
+  "git_dirty": true,
+  "host": "spark-9798",
+  "metrics": {
+    "final_err_h_m": 108.78723469690311,
+    "final_sigma_h_m": 156.38268944567335,
+    "terminal_median_m": 110.65307848429443,
+    "terminal_nees_h_mean": 0.507117470088179,
+    "terminal_p90_m": 114.77073500232075,
+    "vision_accepted": 0.0,
+    "vision_attempts": 0.0
+  },
+  "name": "msl_mardi/sequence/none",
+  "notes": ""
+}

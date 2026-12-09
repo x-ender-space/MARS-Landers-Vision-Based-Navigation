@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""v2 navigation demo — the navigator correcting itself with REAL descent images (DGX).
+"""Navigation demo — the navigator correcting itself with real descent images (DGX).
 
 Unlike v1's navigation_demo.mp4 (vision fixes = truth + 2 m Gaussian, plus ESA MARCONI ranging), every
 vision fix here comes from a real descent frame processed by the v2 head, gated by the χ² test, and fused
@@ -34,7 +34,7 @@ from velarya.runtime.vision import MatcherHead, NoiseFloorHead, PoseAlignHead, _
 
 W = 512
 SITES = {
-    "lvs": dict(title="Jezero · Perseverance LCAM (LVS)", head="pose_lcn", summary="/mnt/mars-trn/v2/results/heads_summary.json"),
+    "lvs": dict(title="Jezero · Perseverance LCAM (LVS)", head="pose_grad", summary="/mnt/mars-trn/v2/results/heads_summary.json"),
     "m2020_rdcam": dict(title="Jezero · Perseverance Rover Down-Look Camera", head="match_sift",
                         summary="/mnt/mars-trn/v2/results_sites/m2020_rdcam_heads.json", att_latency=0.057, sigma_rot=0.5),
     "msl_mardi": dict(title="Gale · Curiosity MARDI", head="match_loftr",
@@ -62,7 +62,8 @@ def load(site):
     if cfg["head"].startswith("match_"):
         h = MatcherHead(seq.terrain, seq.camera, get_matcher(cfg["head"][6:]))
     else:
-        h = PoseAlignHead(seq.terrain, seq.camera, sigma_rot_rad=np.radians(cfg.get("sigma_rot", 0.3)))
+        h = PoseAlignHead(seq.terrain, seq.camera, sigma_rot_rad=np.radians(cfg.get("sigma_rot", 0.3)),
+                          features="grad" if cfg["head"] == "pose_grad" else "lcn")
     return seq, c, NoiseFloorHead(h, fl[0], fl[1], seq.camera.fx), cfg
 
 
@@ -94,6 +95,8 @@ def main():
     ap.add_argument("--prior", type=float, default=150.0)
     ap.add_argument("--fps", type=int, default=10)
     ap.add_argument("--out", default="/mnt/mars-trn/v2/demo")
+    ap.add_argument("--still", type=float, default=None,
+                    help="render one frame at this fraction of the descent as a PNG (larger fonts) instead of the video")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     seq, c, head, cfg = load(args.site)
@@ -147,17 +150,20 @@ def main():
     SIG3 = 3 * np.array([r["sigma_h"] for r in nav])
     ERRB = np.array([r["nav_err_h"] for r in navb])
     path = os.path.join(args.out, f"navigation_real_{args.site}.mp4")
-    wr = imageio.get_writer(path, fps=args.fps, codec="libx264", quality=8, macro_block_size=None)
+    fs = 1.6 if args.still is not None else 1.0
+    plt.rcParams.update({"font.size": 10 * fs})
+    idx = [int(args.still * (len(nav) - 1))] if args.still is not None else range(len(nav))
+    wr = None if args.still is not None else imageio.get_writer(path, fps=args.fps, codec="libx264", quality=8, macro_block_size=None)
     vi = 0
     cur = None
-    for i in range(len(nav)):
+    for i in idx:
         while vi < len(vis) and vis[vi]["t"] <= nav[i]["t"]:
             cur = vis[vi]
             vi += 1
         fig = plt.figure(figsize=(16, 9), dpi=100)
         gs = fig.add_gridspec(2, 3, height_ratios=[1.1, 1])
-        fig.suptitle(f"v2 navigation with REAL descent images — {cfg['title']}  ·  AGL {ALT[i]:6.0f} m  ·  "
-                     f"error {ERR[i]:5.1f} m (3σ {SIG3[i]:5.1f} m)", fontsize=13, fontweight="bold")
+        fig.suptitle(f"{cfg['title']}  ·  AGL {ALT[i]:6.0f} m  ·  "
+                     f"error {ERR[i]:5.1f} m (3σ {SIG3[i]:5.1f} m)", fontsize=13 * fs, fontweight="bold")
         ax_real, ax_ren, ax_map = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1]), fig.add_subplot(gs[0, 2])
         ax_zoom, ax_err, ax_sig = fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[1, 1]), fig.add_subplot(gs[1, 2])
         if cur is not None:
@@ -167,8 +173,8 @@ def main():
             tag = "ACCEPTED" if cur["accepted"] else f"REJECTED ({cur['reason']})"
             col = "#2ca02c" if cur["accepted"] else "#d62728"
             ax_real.set_title(f"real frame #{cur['frame']}{' (contrast-enhanced)' if cfg.get('enhance') else ''}  ·  fix {tag}",
-                              color=col, fontsize=10)
-            ax_ren.set_title("map rendered at the navigator's estimate", fontsize=10)
+                              color=col, fontsize=10 * fs)
+            ax_ren.set_title("map rendered at the navigator's estimate", fontsize=10 * fs)
         for a in (ax_real, ax_ren):
             a.axis("off")
         # wide map
@@ -182,8 +188,10 @@ def main():
                             mec="#1f77b4" if v["accepted"] else "#ff7f0e", color="#ff7f0e")
         ax_map.set_xlim(ext[0], ext[1]) if ext else None
         ax_map.set_ylim(ext[2], ext[3]) if ext else None
-        ax_map.legend(loc="upper right", fontsize=7)
-        ax_map.set_title("map (ENU m) · o accepted fix · x rejected", fontsize=10)
+        ax_map.set_xlabel("east (m)", fontsize=9 * fs)
+        ax_map.set_ylabel("north (m)", fontsize=9 * fs)
+        ax_map.legend(loc="upper right", fontsize=7 * fs)
+        ax_map.set_title("map: ○ accepted fix, × rejected", fontsize=10 * fs)
         # zoom on vehicle
         zr = float(np.clip(max(SIG3[i], ERR[i]) * 1.5, 30, 600))
         tx, ty = TR[i, :2]
@@ -204,15 +212,17 @@ def main():
         ax_zoom.set_ylim(ty - zr, ty + zr)
         ax_zoom.set_aspect("equal")
         ax_zoom.grid(alpha=0.3)
-        ax_zoom.set_title("zoom: truth (green) · estimate + 3σ (red) · recent fixes", fontsize=10)
+        ax_zoom.set_xlabel("east (m)", fontsize=9 * fs)
+        ax_zoom.set_ylabel("north (m)", fontsize=9 * fs)
+        ax_zoom.set_title("zoom: truth (green), estimate + 3σ (red)", fontsize=10 * fs)
         # error vs altitude
-        ax_err.plot(ERRB[: i + 1], ALT[: i + 1], "-", color="0.6", lw=1.2, label="no vision (IMU+radar+alt)")
+        ax_err.plot(ERRB[: i + 1], ALT[: i + 1], "-", color="0.6", lw=1.2, label="no vision (IMU + Doppler + altimeter)")
         ax_err.plot(ERR[: i + 1], ALT[: i + 1], "-", color="#d62728", lw=1.6, label="with real vision")
         ax_err.set_xscale("symlog", linthresh=10)
         ax_err.set_xlim(0, max(ERRB.max(), ERR.max()) * 1.2)
         ax_err.set_ylim(0, ALT.max() * 1.02)
         ax_err.grid(alpha=0.3)
-        ax_err.legend(fontsize=8)
+        ax_err.legend(fontsize=8 * fs)
         ax_err.set_xlabel("horizontal error (m)")
         ax_err.set_ylabel("AGL (m)")
         # 3σ vs time
@@ -224,12 +234,19 @@ def main():
         ax_sig.set_xlim(0, T[-1])
         ax_sig.set_ylim(1, max(SIG3.max(), ERR.max()) * 1.5)
         ax_sig.grid(alpha=0.3)
-        ax_sig.legend(fontsize=8)
+        ax_sig.legend(fontsize=8 * fs)
+        ax_sig.set_ylabel("metres", fontsize=10 * fs)
+        ax_sig.set_title("claimed 3σ vs actual error", fontsize=10 * fs)
         ax_sig.set_xlabel("time (s)")
-        fig.text(0.01, 0.005, "REAL: descent images, SPICE truth trajectory + attitude, HiRISE/USGS map.  MODELLED: IMU, "
-                 "Doppler velocity and altimeter (from truth + noise).  Vision head and noise floor fitted on a "
-                 "calibration fold.", fontsize=8, color="0.3")
-        fig.tight_layout(rect=(0, 0.02, 1, 0.95))
+        fig.text(0.01, 0.005, "Real: descent images, SPICE truth trajectory and attitude, HiRISE/USGS map.  Modelled: IMU, "
+                 "Doppler velocity and altimeter (truth + noise).\nVision head and noise floor fitted on a calibration "
+                 "fold.  Vertical lines (right): vision frames, blue accepted, orange rejected.", fontsize=8 * fs, color="0.3")
+        fig.tight_layout(rect=(0, 0.04, 1, 0.95))
+        if args.still is not None:
+            sp = os.path.join(args.out, f"still_{args.site}.png")
+            fig.savefig(sp, dpi=150, bbox_inches="tight")
+            print("saved", sp, flush=True)
+            return
         fig.canvas.draw()
         buf = np.asarray(fig.canvas.buffer_rgba())[..., :3].copy()
         wr.append_data(buf)
