@@ -781,6 +781,12 @@ training it from scratch. Fine-tune with the matcher's own focal loss at a learn
 and select checkpoints by held-out metres. Train on the union of sites and imaging conditions, adding orbital
 repeat-imaging pairs. The Gale-to-Jezero result shows that real, cross-mission supervision already transfers.
 
+\paragraph{Integration into Zephyr.} The dense matcher and the next foundation model will be integrated into the tool
+set of Zephyr, a modular, embedding-based, verifiable and distributed infrastructure for computation. Zephyr has flown
+on in-orbit demonstration (IOD) missions in Earth orbit. Because it is built around embeddings, it can use models of
+this kind efficiently: the tile codes and dense descriptors of this paper are its native data, and its infrastructure
+can compress them further than the 128-byte codes measured here before they are stored or exchanged.
+
 \begin{table}[t]\centering\small
 \caption{First results of the dense, real-supervised model with site hold-out. Single-frame fix rate (\%), median
 error (m) and fraction within 25\,m, and INS-replay terminal median (m) with time-averaged NEES.}
@@ -834,18 +840,8 @@ vision. Foundation models earn their place as compact, reusable, self-updating m
 memory, provided they are trained for that job. A first dense model trained only on Gale imagery already navigates the Jezero
 descent to 4.6\,m. The real-supervised model of Section~\ref{sec:next} is the next step.
 
-\paragraph{Data availability.} All inputs are public. Descent imagery: Mars 2020 LCAM frames from the mission
-raw-image service; Rover Down-Look frames from the PDS bundle \texttt{mars2020\_edlcam\_ops\_calibrated}; MARDI DRCL
-products from PDS volume \texttt{MSLMRD\_0001}. SPICE kernels from NAIF: \texttt{MARS2020/kernels}
-(\texttt{m2020\_edl\_v01.bsp}, \texttt{m2020\_edl\_v01.bc}, \texttt{m2020\_v04.tf}, \texttt{m2020\_struct\_v00.ti},
-\texttt{m2020\_struct\_v01.bsp}, \texttt{de438s.bsp}) with the SCLK kernel \texttt{m2020\_168\_sclkscet\_refit\_v16.tsc}
-from the PDS4 Mars 2020 SPICE archive, and \texttt{MSL/kernels} (\texttt{msl\_edl\_v01.bsp}, \texttt{msl\_edl\_v01.bc},
-\texttt{MSL\_76\_SCLKSCET.00020.tsc}, \texttt{msl\_v08.tf}, \texttt{msl\_mardi\_20120731\_c02.ti}). Maps from USGS
-Astrogeology: \texttt{mars2020\_trn/HiRISE/JEZ\_hirise\_soc\_006\_DTM\_MOLAtopography\_DeltaGeoid\_1m\_Eqc\_latTs0\_lon0\_blend40.tif}
-and \texttt{JEZ\_hirise\_soc\_006\_orthoMosaic\_25cm\_Eqc\_latTs0\_lon0\_first.tif}, and
-\texttt{MSL/MSL\_Gale\_DEM\_Mosaic\_1m\_v3.tif} and \texttt{MSL\_Gale\_Orthophoto\_Mosaic\_25cm\_v3.tif}. CTX tiles from the
-MurrayLab global mosaic \cite{dickson2018murraylab}. Initial weights from the CLAY v1.5 release \cite{clay2024}
-(its DINOv2 teacher network).
+\paragraph{Data availability.} All inputs are public. Section~\ref{sec:datasets} lists every dataset with its link
+and reference.
 
 \paragraph{Reproducibility.} Every number in the tables is generated from a results registry that records the code
 commit, configuration, artifact hashes and host for each run. Figures are generated from the stored per-trial outputs.
@@ -860,17 +856,55 @@ against altitude with and without vision, and claimed uncertainty against actual
 \label{fig:demo}
 \end{figure}
 
+\section{Datasets and resources}
+\label{sec:datasets}
+All datasets are public; links were checked in December 2026.
+
+\begin{table}[h]\centering\footnotesize
+\caption{Datasets used in this work.}
+\label{tab:datasets}
+\begin{tabular}{p{0.22\linewidth}p{0.17\linewidth}p{0.43\linewidth}p{0.10\linewidth}}
+\toprule
+Dataset & Used for & Link & Reference\\
+\midrule
+Mars 2020 LCAM descent frames (raw images) & LCAM benchmark, Jezero & \url{https://mars.nasa.gov/mars2020/multimedia/raw-images/} & \cite{johnson2017lvs}\\
+Mars 2020 EDL cameras, PDS bundle \texttt{mars2020\_edlcam\_ops\_calibrated} & Down-Look benchmark, Jezero & \url{https://pds-imaging.jpl.nasa.gov/data/mars2020/mars2020_edlcam_ops_calibrated/} & \cite{maki2020eng}\\
+MSL MARDI, PDS volume \texttt{MSLMRD\_0001} (DRCL) & MARDI benchmark, Gale & \url{https://pds-imaging.jpl.nasa.gov/data/msl/MSLMRD_0001/} & \cite{malin2017mardi}\\
+NAIF SPICE kernels, Mars 2020 & truth trajectory and attitude & \url{https://naif.jpl.nasa.gov/pub/naif/MARS2020/kernels/} & \cite{acton1996spice}\\
+NAIF PDS4 Mars 2020 SPICE archive (SCLK v16) & spacecraft clock & \url{https://naif.jpl.nasa.gov/pub/naif/pds/pds4/mars2020/mars2020_spice/} & \cite{acton1996spice}\\
+NAIF SPICE kernels, MSL & truth trajectory and attitude & \url{https://naif.jpl.nasa.gov/pub/naif/MSL/kernels/} & \cite{acton1996spice}\\
+NAIF generic kernels (leap seconds, \texttt{de438s.bsp}) & time and ephemerides & \url{https://naif.jpl.nasa.gov/pub/naif/generic_kernels/} & \cite{acton1996spice}\\
+Jezero HiRISE DTM (1\,m) and orthomosaic (25\,cm), Mars 2020 TRN products & Jezero map & \url{https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/mars2020_trn/HiRISE/} & \cite{fergason2020trn}\\
+Gale DEM (1\,m) and orthophoto (25\,cm) mosaics, v3 & Gale map & \url{https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/Mars/MSL/} & \cite{calef2016gale}\\
+MurrayLab global CTX mosaic & FM adaptation (1.8\,M tiles) & \url{https://murray-lab.caltech.edu/CTX/} & \cite{dickson2018murraylab}\\
+HiRISE RDR images (RED) & FM evaluation (82\,374 tiles) & \url{https://hirise.lpl.arizona.edu/PDS/RDR/} & \cite{mcewen2007hirise}\\
+CLAY v1.5 checkpoint (DINOv2 teacher weights) & FM initialisation & \url{https://huggingface.co/made-with-clay/Clay} & \cite{clay2024}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The kernel files are \texttt{m2020\_edl\_v01.bsp}, \texttt{m2020\_edl\_v01.bc}, \texttt{m2020\_v04.tf},
+\texttt{m2020\_struct\_v00.ti}, \texttt{m2020\_struct\_v01.bsp} and \texttt{m2020\_168\_sclkscet\_refit\_v16.tsc} for
+Mars 2020; \texttt{msl\_edl\_v01.bsp}, \texttt{msl\_edl\_v01.bc}, \texttt{MSL\_76\_SCLKSCET.00020.tsc},
+\texttt{msl\_v08.tf} and \texttt{msl\_mardi\_20120731\_c02.ti} for MSL; and \texttt{naif0012.tls},
+\texttt{pck00010.tpc} and \texttt{de438s.bsp}. The map files are
+\texttt{JEZ\_hirise\_soc\_006\_DTM\_MOLAtopography\_DeltaGeoid\_1m\_Eqc\_latTs0\_lon0\_blend40.tif},
+\texttt{JEZ\_hirise\_soc\_006\_orthoMosaic\_25cm\_Eqc\_latTs0\_lon0\_first.tif},
+\texttt{MSL\_Gale\_DEM\_Mosaic\_1m\_v3.tif} and \texttt{MSL\_Gale\_Orthophoto\_Mosaic\_25cm\_v3.tif}.
+
 \small
 \begin{thebibliography}{99}
 \bibitem{acton1996spice} C.~Acton, ``Ancillary data services of NASA's Navigation and Ancillary Information Facility,'' \emph{Planetary and Space Science}, 44(1), 1996.
 \bibitem{arandjelovic2016netvlad} R.~Arandjelovi\'c, P.~Gronat, A.~Torii, T.~Pajdla, J.~Sivic, ``NetVLAD: CNN architecture for weakly supervised place recognition,'' \emph{CVPR}, 2016.
 \bibitem{barshalom2001} Y.~Bar-Shalom, X.~R.~Li, T.~Kirubarajan, \emph{Estimation with Applications to Tracking and Navigation}, Wiley, 2001.
+\bibitem{calef2016gale} F.~J.~Calef~III, T.~Parker, ``MSL Gale merged orthophoto mosaic'' and ``MSL Gale merged digital elevation model,'' PDS Annex, U.S. Geological Survey, 2016.
 \bibitem{caron2021dino} M.~Caron \emph{et al.}, ``Emerging properties in self-supervised vision transformers,'' \emph{ICCV}, 2021.
 \bibitem{chengansar2005} Y.~Cheng, A.~Ansar, ``Landmark based position estimation for pinpoint landing on Mars,'' \emph{Proc. IEEE ICRA}, pp.~1573--1578, 2005.
 \bibitem{clay2024} Clay Foundation, ``Clay Foundation Model v1.5'' (masked-autoencoder ViT-L encoder with a DINOv2 teacher), model release, November 2024.
 \bibitem{darcet2024registers} T.~Darcet, M.~Oquab, J.~Mairal, P.~Bojanowski, ``Vision transformers need registers,'' \emph{ICLR}, 2024.
 \bibitem{dickson2018murraylab} J.~L.~Dickson, B.~L.~Ehlmann, L.~Kerber, C.~I.~Fassett, ``The global Context Camera (CTX) mosaic of Mars: A product of information-preserving image data processing,'' \emph{Earth and Space Science}, 2024.
 \bibitem{edstedt2024roma} J.~Edstedt \emph{et al.}, ``RoMa: Robust dense feature matching,'' \emph{CVPR}, 2024.
+\bibitem{fergason2020trn} R.~L.~Fergason \emph{et al.}, ``Mars 2020 terrain relative navigation flight product generation: digital terrain model and orthorectified image mosaics,'' \emph{51st Lunar and Planetary Science Conference}, 2020.
 \bibitem{fischler1981ransac} M.~Fischler, R.~Bolles, ``Random sample consensus: A paradigm for model fitting with applications to image analysis and automated cartography,'' \emph{Communications of the ACM}, 24(6):381--395, 1981.
 \bibitem{hapke1981} B.~Hapke, ``Bidirectional reflectance spectroscopy: 1. Theory,'' \emph{JGR}, 86(B4):3039--3054, 1981.
 \bibitem{huber1964} P.~Huber, ``Robust estimation of a location parameter,'' \emph{Annals of Mathematical Statistics}, 35(1), 1964.
@@ -880,6 +914,7 @@ against altitude with and without vision, and claimed uncertainty against actual
 \bibitem{lindenberger2023lightglue} P.~Lindenberger, P.-E.~Sarlin, M.~Pollefeys, ``LightGlue: Local feature matching at light speed,'' \emph{ICCV}, 2023.
 \bibitem{lorenz2018dragonfly} R.~Lorenz \emph{et al.}, ``Dragonfly: A rotorcraft lander concept for scientific exploration at Titan,'' \emph{Johns Hopkins APL Technical Digest}, 34(3):374--387, 2018.
 \bibitem{lowe2004sift} D.~Lowe, ``Distinctive image features from scale-invariant keypoints,'' \emph{IJCV}, 60(2), 2004.
+\bibitem{maki2020eng} J.~N.~Maki \emph{et al.}, ``The Mars 2020 engineering cameras and microphone on the Perseverance rover: a next-generation imaging system for Mars exploration,'' \emph{Space Science Reviews}, 216:137, 2020.
 \bibitem{malin2017mardi} M.~Malin \emph{et al.}, ``The Mars Science Laboratory (MSL) Mast cameras and Descent imager: Investigation and instrument descriptions,'' \emph{Earth and Space Science}, 4, 2017.
 \bibitem{marquardt1963} D.~Marquardt, ``An algorithm for least-squares estimation of nonlinear parameters,'' \emph{Journal of the Society for Industrial and Applied Mathematics}, 11(2):431--441, 1963.
 \bibitem{mcewen2007hirise} A.~McEwen \emph{et al.}, ``Mars Reconnaissance Orbiter's High Resolution Imaging Science Experiment (HiRISE),'' \emph{JGR}, 112, 2007.
