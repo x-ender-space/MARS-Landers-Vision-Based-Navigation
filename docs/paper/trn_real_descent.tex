@@ -81,42 +81,10 @@ is honest. PnP: perspective-$n$-point. SPICE: NASA's navigation and ancillary da
 trajectory and attitude. TRN: terrain-relative navigation. ZNCC: zero-mean normalised cross-correlation.
 SIFT, LoFTR, LightGlue and RoMa are image matchers (Section~\ref{sec:related}).
 
-Table~\ref{tab:system} lists every component of the system, with its architecture, its size and whether it is part
-of the recommended navigation chain; Fig.~\ref{fig:arch} draws the learned components with their tensor shapes.
-
-\begin{table}[t]\centering\footnotesize
-\caption{System composition. Parameter counts are for trainable or stored weights; ``in chain'' marks the components of
-the recommended navigation chain (Fig.~\ref{fig:pipeline}). GFLOP figures are per vision fix or per query.}
-\label{tab:system}
-\begin{tabular}{p{0.15\linewidth}p{0.47\linewidth}p{0.16\linewidth}p{0.14\linewidth}}
-\toprule
-Component & Architecture / method & Size & Use\\
-\midrule
-Onboard map & DTM (1\,m) and orthomosaic (25\,cm) resampled to a true ENU grid at the site & image map, Fig.~\ref{fig:storage}a & in chain\\
-Map renderer & Ray caster, damped fixed-point ray--DTM intersection (Eq.~\ref{eq:ray}); orthomosaic value per pixel & no learned weights & in chain\\
-Direct pose alignment & LCN (optionally gradient) channels; robust Levenberg--Marquardt on 6-DoF pose, 4-level pyramid, multi-hypothesis ZNCC seeds (Eqs.~\ref{eq:align}--\ref{eq:cov}) & no learned weights; 0.1\,GFLOP & in chain (LCAM)\\
-Matcher + bearing solver & SIFT (OpenCV, 4000 keypoints, ratio 0.8) or LoFTR (kornia, outdoor weights, confidence $\ge0.3$); matched reference pixels lifted to 3-D; known-attitude bearing least squares (Eq.~\ref{eq:bearing}) & SIFT: no learned weights; LoFTR: published weights & in chain (Down-Look: SIFT; MARDI: LoFTR)\\
-Noise floor & Per-axis floor fitted by non-negative least squares on the calibration fold (Eq.~\ref{eq:floor}) & 2 values per head and camera & in chain\\
-Navigator & 15-state error-state Kalman filter (position, velocity, attitude, accelerometer and gyro biases); $\chi^2$ gate 11.62; isolation after 5 rejections; map-tie floor $\sigma_m=10$\,m; 1\,m fix floor & -- & in chain\\
-\midrule
-Mars FM backbone & ViT-L/14 with 4 register tokens: 24 blocks, width 1024, 16 heads, MLP 4096, input $518^2$, $37{\times}37$ patch tokens; DINOv2 initialisation, Mars adaptation (Section~\ref{sec:fm}) & 304.4\,M; 1.0\,TFLOP & research; acquisition only\\
-Retrieval head & Signed GeM pooling ($p=3$) of the 1369 patch tokens; Linear $1024{\to}512$, GELU, Linear $512{\to}256$; $\ell_2$ normalisation; stored as PCA-128, int8 (128\,B per tile) & 0.66\,M & optional km-scale acquisition\\
-Dense adapter (rejected) & Conv $1{\times}1$ $1024{\to}256$, GELU, Conv $3{\times}3$ $256{\to}256$, GELU, Conv $1{\times}1$ $256{\to}8$ on the token grid; trained on re-lit renders & 0.85\,M & not adopted\\
-Dense matcher (next step) & Frozen Mars-FM tokens. Coarse: Linear $1024{\to}512$, GELU, Linear $512{\to}256$, $\ell_2$ (0.66\,M). Token branch: Conv $1{\times}1$ $1024{\to}96$, bilinear $37{\to}128$ (0.10\,M). CNN stem on the $512^2$ grey image: Conv $5{\times}5$/2 $1{\to}32$, Conv $3{\times}3$/2 $32{\to}64$, Conv $3{\times}3$ $64{\to}64$, GELU after each (0.06\,M). Fusion: Conv $3{\times}3$ $160{\to}128$, GELU, Conv $3{\times}3$ $128{\to}128$, $\ell_2$ (0.33\,M). Learned temperatures $\tau_c,\tau_f$ & 1.14\,M trainable (+304.4\,M frozen) & research (Section~\ref{sec:next})\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[t]\centering
-\includegraphics[width=\linewidth]{figs/fig_arch.png}
-\caption{The learned components of Table~\ref{tab:system}, with tensor shapes. One frozen backbone turns an image
-(descent frame or map render) into $37{\times}37$ patch tokens. The retrieval head pools them into a 128-byte code per
-map tile for km-scale acquisition. The dense matcher (next step) is applied with shared weights to the live frame and
-the reference render: coarse features give matches on the token grid by dual-softmax, and the fine branch, which fuses
-upsampled tokens with a CNN on the raw image, refines each match to sub-pixel accuracy in a $7{\times}7$ window centred
-on it. Blue boxes are outputs. The dense adapter of Table~\ref{tab:system} is omitted because it was not adopted.}
-\label{fig:arch}
-\end{figure}
+Fig.~\ref{fig:pipeline} shows the navigation chain that the evaluations selected. Its vision heads use no foundation
+model (Fig.~\ref{fig:visionheads}); where the Mars FM enters, as an optional acquisition stage and as the backbone of
+the next-step matcher, is shown in Figs.~\ref{fig:archretr} and~\ref{fig:archdense}. Table~\ref{tab:system}
+(Section~\ref{sec:discussion}) summarises every component and its final status.
 
 \begin{figure}[t]\centering
 \includegraphics[width=0.95\linewidth]{figs/fig_pipeline.png}
@@ -381,6 +349,21 @@ on orbital data, int8-128 its 128-byte compressed code.}
 
 \section{From images to metric fixes}
 \label{sec:align}
+The selected chain turns each real frame into a metric fix with one of two vision heads, neither of which uses a
+foundation model (Fig.~\ref{fig:visionheads}). Both compare the frame with the map rendered at the prior pose; the
+subsections below give the rendering, each head and the noise floor that both share.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_vision_heads.png}
+\caption{The two vision heads of the selected navigation chain. (a) Direct alignment optimises the full 6-DoF pose
+so that feature images of the live frame and the reference render agree (Section~\ref{sec:align}); it uses no learned
+weights. (b) A matcher pairs live and reference pixels, each reference pixel carries a 3-D map point, and the camera
+centre follows from bearing least squares with known attitude. SIFT is a classical algorithm; LoFTR runs with its
+published weights. In both, a noise floor fitted on the calibration fold is added before the fix reaches the
+$\chi^2$ gate and the filter.}
+\label{fig:visionheads}
+\end{figure}
+
 \subsection{Camera-frame map rendering}
 Rather than cropping a north-up nadir patch, we render the map as the camera would see it. The renderer is our own
 ray caster (NumPy/PyTorch). Each pixel takes
@@ -535,6 +518,7 @@ reconstruction error, the descent-stage-to-camera lever arm, map registration an
 Differences between methods smaller than about 10\,m are below what this benchmark resolves.
 
 \section{Results}
+\label{sec:results}
 \subsection{Single-frame fixes}
 Table~\ref{tab:heads} and Fig.~\ref{fig:heads} compare the vision heads on held-out LCAM frames. The initial approach
 cross-correlates a north-up nadir crop with the frame and reads a 2-D shift. It reaches 844\,m median, or 243\,m with a
@@ -652,9 +636,17 @@ retrieval against a precomputed tile database by cosine similarity. Both are fol
 (Table~\ref{tab:acq}, Fig.~\ref{fig:fm}c). Correlation and FM retrieval tie in accuracy (22--26\,m final medians,
 59--68\,\% within 50\,m). A retrieval head fine-tuned on orbital data alone (GeM pooling \cite{radenovic2019gem}, a
 256-d projection and InfoNCE with neighbouring tiles as negatives) keeps that accuracy after compression to PCA-128 and
-int8, that is 128\,B per tile. The raw FM embedding does not survive the same compression. When the prior is wide but
+int8, that is 128\,B per tile (Fig.~\ref{fig:archretr}). The raw FM embedding does not survive the same compression. When the prior is wide but
 the camera is low, every coarse method fails (Table~\ref{tab:wide}). The nominal descent avoids that state because
 earlier fixes keep the prior tight.
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_arch_retr.png}
+\caption{Retrieval head on the frozen Mars FM, the optional km-scale acquisition stage (dashed in
+Fig.~\ref{fig:pipeline}). Map tiles are encoded on the ground; onboard, the rectified live frame is encoded once and
+compared with the stored 128-byte codes. It is not part of the vision heads of Fig.~\ref{fig:visionheads}.}
+\label{fig:archretr}
+\end{figure}
 
 \begin{table}[t]\centering\small
 \caption{km-scale acquisition on 44 real LCAM frames (1--7\,km AGL), followed by pose refinement.}
@@ -760,6 +752,16 @@ the spread acts as a per-match uncertainty. The evaluation is site
 hold-out: train on Jezero (LCAM and Down-Look) and test on Gale (MARDI), and the reverse. A component is adopted only
 if it beats the best existing head on the held-out site, in metres, in replay, and in NEES.
 
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figs/fig_arch_dense.png}
+\caption{The next-step dense matcher on the frozen Mars FM, with tensor shapes. It runs with shared weights on the
+live frame and the reference render. Coarse features give matches on the $37{\times}37$ token grid by dual-softmax;
+the fine branch fuses upsampled tokens with a CNN on the raw image and refines each match to sub-pixel accuracy in a
+$7{\times}7$ window centred on it. Its matches would replace those of SIFT or LoFTR in
+Fig.~\ref{fig:visionheads}b. It is research, not part of the selected chain.}
+\label{fig:archdense}
+\end{figure}
+
 \paragraph{First results.} We built about 2\,750 real training pairs: 228 from LCAM, 1\,084 from the Down-Look camera
 at 3\,fps and 1\,440 from all 612 MARDI frames, about $10^3$ correspondences each. On these we trained the phase-1
 model: frozen Mars-FM tokens and $1.1\times10^6$ trainable parameters in the coarse and fine heads. We also fine-tuned
@@ -787,6 +789,34 @@ error (m) and fraction within 25\,m, and INS-replay terminal median (m) with tim
 \end{table}
 
 \section{Discussion and limitations}
+\label{sec:discussion}
+Table~\ref{tab:system} collects the system as the evaluations left it.
+
+\begin{table}[t]\centering\footnotesize
+\caption{System composition and the status each component reached. \emph{Used}: part of the selected navigation chain
+(Fig.~\ref{fig:pipeline}) that produced the results of Section~\ref{sec:results}. \emph{Optional}: measured to work,
+not required. \emph{Next step}: research model of Section~\ref{sec:next}. \emph{Rejected}: measured and not adopted.
+Parameter counts are trainable or stored weights; GFLOP figures are per vision fix or per query.}
+\label{tab:system}
+\begin{tabular}{p{0.15\linewidth}p{0.47\linewidth}p{0.16\linewidth}p{0.14\linewidth}}
+\toprule
+Component & Architecture / method & Size & Status\\
+\midrule
+Onboard map & DTM (1\,m) and orthomosaic (25\,cm) resampled to a true ENU grid at the site & image map, Fig.~\ref{fig:storage}a & used\\
+Map renderer & Ray caster, damped fixed-point ray--DTM intersection (Eq.~\ref{eq:ray}); orthomosaic value per pixel & no learned weights & used\\
+Direct pose alignment & LCN (optionally gradient) channels; robust Levenberg--Marquardt on 6-DoF pose, 4-level pyramid, multi-hypothesis ZNCC seeds (Eqs.~\ref{eq:align}--\ref{eq:cov}) & no learned weights; 0.1\,GFLOP & used (LCAM)\\
+Matcher + bearing solver & SIFT (OpenCV, 4000 keypoints, ratio 0.8) or LoFTR (kornia, outdoor weights, confidence $\ge0.3$); matched reference pixels lifted to 3-D; known-attitude bearing least squares (Eq.~\ref{eq:bearing}) & SIFT: no learned weights; LoFTR: published weights & used (SIFT: Down-Look; LoFTR: MARDI)\\
+Noise floor & Per-axis floor fitted by non-negative least squares on the calibration fold (Eq.~\ref{eq:floor}) & 2 values per head and camera & used\\
+Navigator & 15-state error-state Kalman filter (position, velocity, attitude, accelerometer and gyro biases); $\chi^2$ gate 11.62; isolation after 5 rejections; map-tie floor $\sigma_m=10$\,m; 1\,m fix floor & -- & used\\
+\midrule
+Mars FM backbone & ViT-L/14 with 4 register tokens: 24 blocks, width 1024, 16 heads, MLP 4096, input $518^2$, $37{\times}37$ patch tokens; DINOv2 initialisation, Mars adaptation (Section~\ref{sec:fm}), Fig.~\ref{fig:archretr} & 304.4\,M; 1.0\,TFLOP & optional (acquisition); next-step backbone; rejected as alignment channels\\
+Retrieval head & Signed GeM pooling ($p=3$) of the 1369 patch tokens; Linear $1024{\to}512$, GELU, Linear $512{\to}256$; $\ell_2$ normalisation; stored as PCA-128, int8 (128\,B per tile) & 0.66\,M & optional (km-scale acquisition, above about 1.8\,km)\\
+Dense adapter (rejected) & Conv $1{\times}1$ $1024{\to}256$, GELU, Conv $3{\times}3$ $256{\to}256$, GELU, Conv $1{\times}1$ $256{\to}8$ on the token grid; trained on re-lit renders & 0.85\,M & rejected\\
+Dense matcher (next step) & Frozen Mars-FM tokens. Coarse: Linear $1024{\to}512$, GELU, Linear $512{\to}256$, $\ell_2$ (0.66\,M). Token branch: Conv $1{\times}1$ $1024{\to}96$, bilinear $37{\to}128$ (0.10\,M). CNN stem on the $512^2$ grey image: Conv $5{\times}5$/2 $1{\to}32$, Conv $3{\times}3$/2 $32{\to}64$, Conv $3{\times}3$ $64{\to}64$, GELU after each (0.06\,M). Fusion: Conv $3{\times}3$ $160{\to}128$, GELU, Conv $3{\times}3$ $128{\to}128$, $\ell_2$ (0.33\,M). Learned temperatures $\tau_c,\tau_f$; Fig.~\ref{fig:archdense} & 1.14\,M trainable (+304.4\,M frozen) & next step\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 Three lessons ran through the programme. First, evaluation decides: small galleries saturated, synthetic tests were
 optimistic, and region-level scores hid metre-level failure. Second, geometry carries the metric fix. The largest
 single improvement came from correcting the map scale, the time base and the camera frame, not from a better

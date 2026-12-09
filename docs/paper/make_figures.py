@@ -104,79 +104,144 @@ def fig_pipeline():
     save(fig, "fig_pipeline")
 
 
-# ---------------------------------------------------------------- fig: learned models (architecture)
-def fig_arch():
-    """Learned components with tensor shapes; grid sized so every label fits its box."""
-    fig, ax = plt.subplots(figsize=(7.6, 3.4))
-    ax.axis("off")
-    FS = 5.7
-    AR = dict(arrowstyle="-|>", color=MUTED, lw=0.8, shrinkA=0, shrinkB=0)
+# ---------------------------------------------------------------- shared block-diagram helpers
+class _Diag:
+    def __init__(self, ax, fs=5.7):
+        self.ax, self.fs = ax, fs
+        self.AR = dict(arrowstyle="-|>", color=MUTED, lw=0.8, shrinkA=0, shrinkB=0)
 
-    def box(x0, x1, yc, h, t, out=False):
-        ax.add_patch(plt.Rectangle((x0, yc - h / 2), x1 - x0, h, fc="#e6eef3" if out else "#f3efe9",
-                                   ec=MUTED, lw=0.8, zorder=2))
-        ax.text((x0 + x1) / 2, yc, t, ha="center", va="center", fontsize=FS, color=INK, zorder=3, linespacing=1.25)
+    def box(self, x0, x1, yc, h, t, out=False, dashed=False):
+        self.ax.add_patch(plt.Rectangle((x0, yc - h / 2), x1 - x0, h, fc="#e6eef3" if out else "#f3efe9",
+                                        ec=MUTED, lw=0.8, zorder=2, ls=(0, (3, 2)) if dashed else "-"))
+        self.ax.text((x0 + x1) / 2, yc, t, ha="center", va="center", fontsize=self.fs, color=INK, zorder=3,
+                     linespacing=1.25)
 
-    def arrow(a, b):
-        ax.annotate("", b, a, arrowprops=AR, zorder=1)
+    def arrow(self, a, b):
+        self.ax.annotate("", b, a, arrowprops=self.AR, zorder=1)
 
-    def line(pts):
+    def line(self, pts):
         xs, ys = zip(*pts)
-        ax.plot(xs, ys, color=MUTED, lw=0.8, zorder=1)
+        self.ax.plot(xs, ys, color=MUTED, lw=0.8, zorder=1)
 
-    def group(x0, x1, y0, y1, title):
-        ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fc="#eef1f5", ec="#c9ced6", lw=0.6, zorder=0))
-        ax.text(x0 + 0.1, y1 - 0.1, title, ha="left", va="top", fontsize=FS, color=MUTED, style="italic")
+    def group(self, x0, x1, y0, y1, title):
+        self.ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fc="#eef1f5", ec="#c9ced6", lw=0.6, zorder=0))
+        self.ax.text(x0 + 0.1, y1 - 0.1, title, ha="left", va="top", fontsize=self.fs, color=MUTED, style="italic")
 
-    A, B, C, D = (7.95, 10.95), (11.25, 13.45), (13.7, 15.75), (16.0, 18.05)
-    YR, YC, YF, YS = 6.0, 4.0, 2.45, 0.85
-    group(7.8, 18.2, 5.25, 6.95, "Retrieval head · 0.66 M parameters")
-    group(7.8, 18.2, 0.05, 5.0, "Dense matcher (next step) · 1.14 M trainable parameters")
-    group(2.17, 5.5, 2.75, 5.3, "Mars FM backbone · frozen")
-    box(0.0, 2.05, YC, 1.25, "Image 518²\ndescent frame\nor map render")
-    box(2.3, 5.4, YC, 1.65, "ViT-L/14 + 4 registers\n24 blocks, d = 1024\n16 heads, MLP 4096\n304.4 M parameters")
-    box(5.6, 7.55, YC, 0.9, "patch tokens\n37×37×1024")
-    arrow((2.05, YC), (2.3, YC))
-    arrow((5.4, YC), (5.6, YC))
-    bx = 7.72
-    line([(7.55, YC), (bx, YC)])
-    line([(bx, YF), (bx, YR)])
-    # retrieval
-    box(*A, YR, 1.05, "GeM pooling, p = 3\nMLP 1024→512→256\nGELU, ℓ2-norm")
-    box(*B, YR, 0.75, "PCA-128, int8")
-    box(*D, YR, 0.75, "128-byte\ntile code", out=True)
-    arrow((bx, YR), (A[0], YR))
-    arrow((A[1], YR), (B[0], YR))
-    arrow((B[1], YR), (D[0], YR))
-    # coarse
-    box(*A, YC, 0.8, "MLP 1024→512→256\nGELU, ℓ2-norm")
-    box(*B, YC, 0.8, "coarse features\n37×37×256")
-    box(*C, YC, 0.8, "dual-softmax,\nmutual NN")
-    box(*D, YC, 0.8, "coarse\nmatches", out=True)
-    arrow((bx, YC), (A[0], YC))
-    for p_, q_ in ((A, B), (B, C), (C, D)):
-        arrow((p_[1], YC), (q_[0], YC))
-    # fine
-    box(*A, YF, 0.8, "Conv 1×1, 1024→96\nupsample 37→128")
-    box(*A, YS, 1.25, "CNN stem, 512² input\nConv 5×5/2, 1→32\nConv 3×3/2, 32→64\nConv 3×3, 64→64")
-    ym = (YF + YS) / 2
-    box(*B, ym, YF - YS + 0.9, "fusion\nConv 3×3\n160→128\nGELU\nConv 3×3\n128→128\nℓ2-norm")
-    box(*C, ym, 1.05, "fine features\n128×128×128\nstride 4 px")
-    box(*D, ym, 1.25, "soft-argmax,\n7×7 window\n→ sub-pixel\nmatch + σ²", out=True)
-    arrow((bx, YF), (A[0], YF))
-    arrow((A[1], YF), (B[0], YF))
-    arrow((A[1], YS), (B[0], YS))
-    arrow((B[1], ym), (C[0], ym))
-    arrow((C[1], ym), (D[0], ym))
-    xd = (D[0] + D[1]) / 2
-    arrow((xd, YC - 0.4), (xd, ym + 0.625))
-    ax.text(xd - 0.1, (YC - 0.4 + ym + 0.625) / 2, "window\ncentres", fontsize=FS - 0.5, color=MUTED, ha="right", va="center")
-    # raw image feeds the CNN stem
-    line([(1.025, YC - 0.625), (1.025, YS), (A[0] - 0.01, YS)])
-    arrow((A[0] - 0.2, YS), (A[0], YS))
+    def note(self, x, y, t, ha="center"):
+        self.ax.text(x, y, t, ha=ha, va="center", fontsize=self.fs - 0.5, color=MUTED, zorder=3)
+
+
+def _backbone(d, YC, gy0, gy1):
+    d.group(2.17, 5.5, gy0, gy1, "Mars FM backbone · frozen")
+    d.box(0.0, 2.05, YC, 1.25, "Image 518²\ndescent frame\nor map render")
+    d.box(2.3, 5.4, YC, 1.65, "ViT-L/14 + 4 registers\n24 blocks, d = 1024\n16 heads, MLP 4096\n304.4 M parameters")
+    d.box(5.6, 7.55, YC, 0.9, "patch tokens\n37×37×1024")
+    d.arrow((2.05, YC), (2.3, YC))
+    d.arrow((5.4, YC), (5.6, YC))
+
+
+A_, B_, C_, D_ = (7.95, 10.95), (11.25, 13.45), (13.7, 15.75), (16.0, 18.05)
+
+
+def fig_arch_retr():
+    """Retrieval head on the Mars FM (optional km-scale acquisition)."""
+    fig, ax = plt.subplots(figsize=(7.6, 1.5))
+    ax.axis("off")
+    d = _Diag(ax)
+    YC = 1.2
+    _backbone(d, YC, 0.05, 2.65)
+    d.group(7.8, 18.2, 0.05, 2.65, "Retrieval head · 0.66 M parameters")
+    d.box(*A_, YC, 1.05, "GeM pooling, p = 3\nMLP 1024→512→256\nGELU, ℓ2-norm")
+    d.box(*B_, YC, 0.75, "PCA-128, int8")
+    d.box(*D_, YC, 0.75, "128-byte\ntile code", out=True)
+    d.arrow((7.55, YC), (A_[0], YC))
+    d.arrow((A_[1], YC), (B_[0], YC))
+    d.arrow((B_[1], YC), (D_[0], YC))
     ax.set_xlim(-0.05, 19.4)
-    ax.set_ylim(-0.05, 7.05)
-    save(fig, "fig_arch")
+    ax.set_ylim(-0.05, 2.75)
+    save(fig, "fig_arch_retr")
+
+
+def fig_arch_dense():
+    """Dense matcher on the Mars FM (next step)."""
+    fig, ax = plt.subplots(figsize=(7.6, 2.55))
+    ax.axis("off")
+    d = _Diag(ax)
+    YC, YF, YS = 4.0, 2.45, 0.85
+    _backbone(d, YC, 2.75, 5.3)
+    d.group(7.8, 18.2, 0.05, 5.0, "Dense matcher (next step) · 1.14 M trainable parameters")
+    bx = 7.72
+    d.line([(7.55, YC), (bx, YC)])
+    d.line([(bx, YF), (bx, YC)])
+    d.box(*A_, YC, 0.8, "MLP 1024→512→256\nGELU, ℓ2-norm")
+    d.box(*B_, YC, 0.8, "coarse features\n37×37×256")
+    d.box(*C_, YC, 0.8, "dual-softmax,\nmutual NN")
+    d.box(*D_, YC, 0.8, "coarse\nmatches", out=True)
+    d.arrow((bx, YC), (A_[0], YC))
+    for p_, q_ in ((A_, B_), (B_, C_), (C_, D_)):
+        d.arrow((p_[1], YC), (q_[0], YC))
+    d.box(*A_, YF, 0.8, "Conv 1×1, 1024→96\nupsample 37→128")
+    d.box(*A_, YS, 1.25, "CNN stem, 512² input\nConv 5×5/2, 1→32\nConv 3×3/2, 32→64\nConv 3×3, 64→64")
+    ym = (YF + YS) / 2
+    d.box(*B_, ym, YF - YS + 0.9, "fusion\nConv 3×3\n160→128\nGELU\nConv 3×3\n128→128\nℓ2-norm")
+    d.box(*C_, ym, 1.05, "fine features\n128×128×128\nstride 4 px")
+    d.box(*D_, ym, 1.25, "soft-argmax,\n7×7 window\n→ sub-pixel\nmatch + σ²", out=True)
+    d.arrow((bx, YF), (A_[0], YF))
+    d.arrow((A_[1], YF), (B_[0], YF))
+    d.arrow((A_[1], YS), (B_[0], YS))
+    d.arrow((B_[1], ym), (C_[0], ym))
+    d.arrow((C_[1], ym), (D_[0], ym))
+    xd = (D_[0] + D_[1]) / 2
+    d.arrow((xd, YC - 0.4), (xd, ym + 0.625))
+    ax.text(xd - 0.1, (YC - 0.4 + ym + 0.625) / 2, "window\ncentres", fontsize=d.fs - 0.5, color=MUTED, ha="right", va="center")
+    d.line([(1.025, YC - 0.625), (1.025, YS), (A_[0] - 0.01, YS)])
+    d.arrow((A_[0] - 0.2, YS), (A_[0], YS))
+    ax.set_xlim(-0.05, 19.4)
+    ax.set_ylim(-0.05, 5.4)
+    save(fig, "fig_arch_dense")
+
+
+def fig_vision_heads():
+    """The two vision heads of the selected navigation chain."""
+    fig, ax = plt.subplots(figsize=(7.6, 3.1))
+    ax.axis("off")
+    d = _Diag(ax)
+    c0, c1, c2, c3, c4 = (-0.05, 2.75), (3.05, 5.75), (6.05, 10.05), (10.35, 13.65), (13.95, 18.05)
+    # (a) direct alignment
+    ya1, ya2 = 5.55, 4.2
+    d.group(-0.15, 18.2, 3.5, 6.75, "(a) Direct 6-DoF pose alignment · used on LCAM · no learned weights")
+    d.box(*c0, ya1, 0.8, "live frame\n(calibrated camera)")
+    d.box(*c0, ya2, 0.8, "map render at prior\nimage + 3-D points")
+    d.box(*c1, ya1, 0.8, "LCN feature image\n(live)")
+    d.box(*c1, ya2, 0.8, "LCN feature image\n(reference)")
+    ym = (ya1 + ya2) / 2
+    d.box(*c2, ym, 2.15, "robust Levenberg–Marquardt\non the 6-DoF pose\nHuber weights, prior Λ\n4-level pyramid\nmulti-hypothesis ZNCC seeds")
+    d.box(*c3, ym, 1.0, "6-DoF pose\ncovariance (H + Λ)⁻¹\nwith κ-inflated H")
+    d.box(*c4, ym, 1.0, "+ fitted noise floor\n→ horizontal fix\nto gate and filter", out=True)
+    d.arrow((c0[1], ya1), (c1[0], ya1))
+    d.arrow((c0[1], ya2), (c1[0], ya2))
+    d.arrow((c1[1], ya1), (c2[0], ya1))
+    d.arrow((c1[1], ya2), (c2[0], ya2))
+    d.arrow((c2[1], ym), (c3[0], ym))
+    d.arrow((c3[1], ym), (c4[0], ym))
+    # (b) matcher + bearing solver
+    yb1, yb2 = 2.2, 0.85
+    d.group(-0.15, 18.2, 0.15, 3.35, "(b) Matcher + known-attitude bearing solver · SIFT on Down-Look, LoFTR on MARDI")
+    d.box(*c0, yb1, 0.8, "live frame\n(calibrated camera)")
+    d.box(*c0, yb2, 0.8, "map render at prior\nimage + 3-D points")
+    ymb = (yb1 + yb2) / 2
+    d.box(*c1, ymb, 2.15, "SIFT (classical)\nor LoFTR\n(published\nweights)")
+    d.box(*c2, ymb, 1.0, "matches live ↔ reference\nreference pixel → 3-D point\nlive pixel → bearing b")
+    d.box(*c3, ymb, 1.0, "bearing least squares\nP = I − b bᵀ\nattitude known")
+    d.box(*c4, ymb, 1.0, "+ fitted noise floor\n→ horizontal fix\nto gate and filter", out=True)
+    d.arrow((c0[1], yb1), (c1[0], yb1))
+    d.arrow((c0[1], yb2), (c1[0], yb2))
+    d.arrow((c1[1], ymb), (c2[0], ymb))
+    d.arrow((c2[1], ymb), (c3[0], ymb))
+    d.arrow((c3[1], ymb), (c4[0], ymb))
+    ax.set_xlim(-0.2, 18.3)
+    ax.set_ylim(0.05, 6.85)
+    save(fig, "fig_vision_heads")
 
 
 # ---------------------------------------------------------------- fig: geometry (real vs renders at truth)
@@ -481,7 +546,7 @@ def fig_demo():
 
 
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["pipeline", "arch", "geometry", "timing", "heads", "sites", "ins", "fm", "storage", "mc", "demo"]
+    which = sys.argv[1:] or ["pipeline", "vision_heads", "arch_retr", "arch_dense", "geometry", "timing", "heads", "sites", "ins", "fm", "storage", "mc", "demo"]
     for w in which:
         try:
             globals()[f"fig_{w}"]()
