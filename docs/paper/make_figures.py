@@ -16,7 +16,7 @@ import numpy as np  # noqa: E402
 
 V2 = "/mnt/mars-trn/v2"
 CODE = "/mnt/mars-trn/code/velarya_v2"
-OUT = f"{CODE}/docs/paper/figs"
+OUT = os.environ.get("FIG_OUT", f"{CODE}/docs/paper/figs")
 os.makedirs(OUT, exist_ok=True)
 sys.path.insert(0, f"{CODE}/scripts/v2")
 
@@ -46,24 +46,57 @@ def errs(rows):
 
 # ---------------------------------------------------------------- fig: pipeline
 def fig_pipeline():
-    fig, ax = plt.subplots(figsize=(7.2, 2.6))
+    """Orthogonal layout: no connector crosses a box or another connector."""
+    fig, ax = plt.subplots(figsize=(7.2, 2.9))
     ax.axis("off")
-    boxes = [
-        (0.02, 0.55, "Descent frame\n(real camera)"), (0.02, 0.10, "IMU · Doppler\n· altimeter"),
-        (0.22, 0.55, "Camera model\n(calibrated)"), (0.42, 0.78, "Map render at\nprior pose"),
-        (0.42, 0.32, "Acquisition\n(retrieval / corr.)"), (0.62, 0.55, "Vision head\n(align · match)"),
-        (0.80, 0.55, "χ² gate\n+ FDIR"), (0.80, 0.10, "Error-state\nINS"),
-    ]
-    for x, y, t in boxes:
-        ax.add_patch(plt.Rectangle((x, y), 0.16, 0.2, fc="#f3efe9", ec=MUTED, lw=0.8))
-        ax.text(x + 0.08, y + 0.1, t, ha="center", va="center", fontsize=7.5, color=INK)
-    arrows = [((0.18, 0.65), (0.22, 0.65)), ((0.38, 0.65), (0.62, 0.65)), ((0.50, 0.78), (0.64, 0.75)),
-              ((0.50, 0.52), (0.64, 0.57)), ((0.78, 0.65), (0.80, 0.65)), ((0.88, 0.55), (0.88, 0.30)),
-              ((0.18, 0.20), (0.80, 0.20)), ((0.86, 0.30), (0.50, 0.42)), ((0.84, 0.30), (0.50, 0.98))]
-    for a, b in arrows:
-        ax.annotate("", b, a, arrowprops=dict(arrowstyle="-|>", color=MUTED, lw=0.8))
-    ax.text(0.5, -0.04, "prior (position, covariance) feeds the reference render and the acquisition window",
-            ha="center", fontsize=7, color=MUTED, transform=ax.transAxes)
+    W, H = 0.15, 0.17
+    X = [0.02, 0.22, 0.42, 0.62, 0.82]
+    YT, YM, YB = 0.76, 0.43, 0.06
+    boxes = {
+        "frame": (X[0], YT, "Descent frame\n(real camera)"), "cam": (X[1], YT, "Camera model\n(calibrated)"),
+        "head": (X[3], YT, "Vision head\n(align · match)"), "gate": (X[4], YT, "χ² gate +\nfault isolation"),
+        "acq": (X[2], YM, "Acquisition\n(retrieval / corr.)"), "render": (X[3], YM, "Map render at\nprior pose"),
+        "imu": (X[0], YB, "IMU · Doppler\n· altimeter"), "ins": (X[4], YB, "Error-state\nINS"),
+    }
+    for x, y, t in boxes.values():
+        ax.add_patch(plt.Rectangle((x, y), W, H, fc="#f3efe9", ec=MUTED, lw=0.8, zorder=2))
+        ax.text(x + W / 2, y + H / 2, t, ha="center", va="center", fontsize=7.3, color=INK, zorder=3)
+
+    def L(b, side):
+        x, y, _ = boxes[b]
+        return {"l": (x, y + H / 2), "r": (x + W, y + H / 2), "t": (x + W / 2, y + H), "b": (x + W / 2, y)}[side]
+
+    def arrow(a, b):
+        ax.annotate("", b, a, arrowprops=dict(arrowstyle="-|>", color=MUTED, lw=0.9, shrinkA=0, shrinkB=0), zorder=1)
+
+    def line(pts):
+        xs, ys = zip(*pts)
+        ax.plot(xs, ys, color=MUTED, lw=0.9, zorder=1, solid_capstyle="butt")
+
+    def lab(x, y, t, ha="center"):
+        ax.text(x, y, t, ha=ha, va="center", fontsize=6.3, color=MUTED, zorder=3,
+                bbox=dict(fc="white", ec="none", pad=0.6))
+
+    arrow(L("frame", "r"), L("cam", "l"))
+    arrow(L("cam", "r"), L("head", "l"))
+    lab(0.495, YT + H / 2 + 0.05, "live frame + camera model")
+    arrow(L("head", "r"), L("gate", "l"))
+    arrow(L("acq", "r"), L("render", "l"))
+    arrow(L("render", "t"), L("head", "b"))
+    lab(X[3] + W / 2 - 0.008, (YM + H + YT) / 2, "reference image + 3-D points", ha="right")
+    gx = L("gate", "b")[0]
+    arrow(L("gate", "b"), (gx, YB + H))
+    lab(gx + 0.005, (YM + YM + H) / 2, "accepted fix", ha="left")
+    arrow(L("imu", "r"), L("ins", "l"))
+    lab(0.495, YB + H / 2 + 0.045, "specific force, rate, velocity, altitude")
+    # prior bus: INS -> acquisition window and render pose
+    yb = (YB + H + YM) / 2
+    bx = X[4] + 0.035
+    line([(bx, YB + H), (bx, yb), (L("acq", "b")[0], yb)])
+    arrow((L("acq", "b")[0], yb), L("acq", "b"))
+    arrow((L("render", "b")[0], yb), L("render", "b"))
+    ax.plot([L("render", "b")[0]], [yb], "o", ms=2.5, color=MUTED, zorder=2)
+    lab((L("acq", "b")[0] + bx) / 2 + 0.06, yb - 0.04, "prior (position, covariance)")
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     save(fig, "fig_pipeline")
