@@ -27,13 +27,23 @@ Embedding Maps](docs/paper/trn_real_descent_ieee.pdf) (IEEE format; LaTeX source
 
 ## Demo videos
 
+The three real descents replayed through the navigator. Each shows the real frame, the map rendered at the estimated
+pose, the trajectory, and the error against altitude. Previews below; click one for the full-resolution video.
+Details in [demo/v2/README.md](demo/v2/README.md).
+
+**Perseverance LCAM, Jezero crater** — direct alignment
+
+[![Perseverance LCAM descent at Jezero crater replayed through the navigator](demo/v2/navigation_real_lvs_preview.gif)](demo/v2/navigation_real_lvs.mp4)
+
+**Perseverance Rover Down-Look Camera, Jezero crater** — SIFT + bearing solver
+
+[![Perseverance Rover Down-Look Camera descent at Jezero crater replayed through the navigator](demo/v2/navigation_real_m2020_rdcam_preview.gif)](demo/v2/navigation_real_m2020_rdcam.mp4)
+
+**Curiosity MARDI, Gale crater** — LoFTR + bearing solver
+
 [![Curiosity MARDI descent at Gale crater replayed through the navigator](demo/v2/navigation_real_msl_mardi_preview.gif)](demo/v2/navigation_real_msl_mardi.mp4)
 
-*Curiosity MARDI descent at Gale crater (preview; click for the full-resolution video).*
-
-`demo/v2/navigation_real_{lvs,m2020_rdcam,msl_mardi}.mp4` replay the three real descents through the navigator. Each
-shows the real frame, the map rendered at the estimated pose, the trajectory, and the error against altitude.
-See [demo/v2/README.md](demo/v2/README.md).
+The videos are single runs (seed 0); the paper reports medians over five seeds.
 
 ## Repository layout
 
