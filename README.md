@@ -1,65 +1,62 @@
-# VELARYA — Mars Terrain-Relative Navigation
+# VELARYA — Vision-Based Navigation for Mars Landers
 
-One codebase, three environments. Heavy work runs on DGX Spark and cloud H100; this
-laptop is for authoring and the CPU unit-test suite only.
+Terrain-relative navigation (TRN) for Mars entry, descent and landing, evaluated on **real descent imagery** from three
+cameras and two missions. The Perseverance Lander Vision System camera (LCAM) and Rover Down-Look camera cover Jezero
+crater, and the Curiosity Mars Descent Imager (MARDI) covers Gale crater. Every result is scored in metres against
+SPICE-reconstructed trajectories.
 
-| Environment | Role | Install |
-|---|---|---|
-| **Laptop (macOS, CPU)** | author + unit tests on tiny synthetic data. **No downloads, no training.** | `pip install -e ".[dev]"` |
-| **DGX Spark (GB10)** | ingest, geodesy (ISIS/ASP), tiling, most training, FAISS, rendering, flywheel | conda `envs/environment.spark.yml` then `pip install -e ".[spark]"` |
-| **Cloud H100** | full-corpus pretrain, ViT-L / DINOv2 | conda `envs/environment.cloud.yml` then `pip install -e ".[cloud]"` |
+**Paper:** [Terrain-Relative Navigation on Real Mars Descent Imagery: Geometry, Learned Representations, and Reusable
+Embedding Maps](docs/paper/trn_real_descent_ieee.pdf) (IEEE format; LaTeX source in `docs/paper/`).
 
-The active environment is chosen by a Hydra **profile** (`conf/profile/{laptop,spark,cloud}.yaml`),
-auto-detected from hardware but always overridable with `profile=<name>` or `VELARYA_PROFILE`.
-Capability flags on the profile (`allow_download`, `allow_train`, `has_isis`, `full_corpus`)
-gate every verb, so dataset downloads and training are *impossible* on the laptop profile.
+## Main results
 
+| | LCAM (Jezero) | Down-Look (Jezero) | MARDI (Gale) |
+|---|---|---|---|
+| Terminal error with real vision (median of 5 seeds) | **6.4 m** | **4.7 m** | **4.1 m** |
+| Without vision (inertial + Doppler + altimeter) | 160 m | 157 m | 111 m |
 
-## v2 (this folder) — what changed vs `../velarya` (kept untouched as the v1 backup)
+- **Single frame:** 18.9 m median error on held-out LCAM frames from a 150 m prior. The initial 2-D map registration
+  gave 243–843 m.
+- **Geometry first:** three error sources in the ground-truth and rendering chain were found and corrected: a 5.4 %
+  map-scale error, a spacecraft-clock misreading of up to 1 s, and a nadir reference that ignored camera attitude.
+- **Foundation models:** a Mars-adapted DINOv2 model is a strong region-level prior but does not help metric alignment.
+  For kilometre-scale acquisition, a fine-tuned retrieval head matches FFT correlation at 128 bytes per map tile, 6–14×
+  less onboard data than the image map.
+- **Landing statistics:** a 1000-trial Monte Carlo gives a 9.3 m median and 37.4 m P99 landing miss, with 99.1 % of
+  landings within 50 m.
 
-v2 retargets the program at its real bottleneck: **metric navigation on real descent imagery**.
-Full write-up and results: [docs/V2_PROGRAM.md](docs/V2_PROGRAM.md).
+## Demo videos
 
-| Plan item | v2 module |
+`demo/v2/navigation_real_{lvs,m2020_rdcam,msl_mardi}.mp4` replay the three real descents through the navigator. Each
+shows the real frame, the map rendered at the estimated pose, the trajectory, and the error against altitude.
+See [demo/v2/README.md](demo/v2/README.md).
+
+## Repository layout
+
+| Path | Contents |
 |---|---|
-| P0 reproducibility | git repo; all DGX scripts merged into `scripts/`; `velarya.registry` (one JSON record per run, git sha + config + artifact hashes) |
-| P0 runtime | `velarya.runtime.TRNNavigator` (error-state INS + χ² gates + FDIR isolation + vision heads); `HeadA(feature_fn=…)` now runs the validated coarse→fine v2 path |
-| P1 real benchmark | `velarya.bench` — real M2020 LVS frames vs SPICE truth, true-ENU Jezero map, descent-CK attitude, camera self-calibration on a disjoint fold |
-| P2 full-pose Head A | `velarya.geometry` (camera, ray-cast camera-frame rendering) + `velarya.head_a.pose_align` (6-DoF direct alignment, Hessian covariance) |
-| P3 matchers | `velarya.matching` (zncc / SIFT / LoFTR / LightGlue / RoMa adapters; bearing-LS and PnP solvers) |
-| P4 statistics | `velarya.montecarlo` (campaign on the runtime; vision error model resampled from real-benchmark rows) |
-| P5 FM question | `CandidateSearch(embed_fn=…)` ablation + `velarya.flight.compute_budget` |
+| `src/velarya/runtime/` | Error-state inertial navigator with χ² gating, map-tie covariance floor and fault isolation |
+| `src/velarya/geometry/`, `src/velarya/head_a/` | Camera models, camera-frame map rendering, 6-DoF direct alignment |
+| `src/velarya/matching/` | Feature matchers (SIFT, LoFTR, LightGlue, RoMa, ZNCC) with bearing least-squares and PnP solvers |
+| `src/velarya/bench/` | Real-descent benchmark: frames, SPICE truth, true-ENU maps, camera calibration |
+| `src/velarya/fm/` | Foundation-model training and retrieval |
+| `src/velarya/montecarlo/` | Powered-descent Monte Carlo |
+| `scripts/v2/` | Experiment, benchmark and video scripts |
+| `results/registry/` | One JSON record per run (code commit, configuration, artifact hashes) |
+| `docs/paper/` | Paper source, table and figure generators |
 
-Run the real benchmark on the DGX: `source marstrn_v2.env && python scripts/v2/run_lvs_benchmark.py`
-(see `scripts/v2/`). Laptop gate: `pytest -m "not spark and not cloud"`.
-
-## Paper and demo videos
-
-- Paper: `docs/paper/trn_real_descent_ieee.tex` / `.pdf` (IEEE edition) and `docs/paper/trn_real_descent.tex` (source of
-  `docs/paper/paper.html`). Tables: `docs/paper/make_tables.py` (from `results/registry/`). Figures:
-  `docs/paper/make_figures.py` (inputs in `results/paper_inputs/`).
-- Videos: `demo/v2/navigation_real_{lvs,m2020_rdcam,msl_mardi}.mp4`, real descents replayed through the navigator;
-  see [demo/v2/README.md](demo/v2/README.md). Reproduce with `scripts/v2/demo_navigation_real.py --site <site>`.
-
-## Quick start (laptop)
+## Reproducing
 
 ```bash
 pip install -e ".[dev]"
-pytest -m "not spark and not cloud"   # the laptop CI gate
-velarya --help
+pytest -m "not spark and not cloud"      # unit tests (CPU, synthetic data)
+python docs/paper/make_tables.py         # paper tables from results/registry/
+python docs/paper/make_figures.py        # paper figures from results/paper_inputs/
 ```
 
-## Layout
+The experiments use public data only: PDS descent images, NAIF SPICE kernels, HiRISE and USGS maps (full list and links
+in Appendix A of the paper). Running them needs a GPU; the benchmark entry point is `scripts/v2/run_lvs_benchmark.py`.
 
-See the
-package docstrings. Top level: `env/` (gating), `common/` (shared contracts), `fm/` (Mars
-Foundation Encoder), `align/` `head_a/` `head_b/` (nav), `synth/` (photometry), `estimator/`,
-`flight/` (distillation), and the Spark-side data/infra (`geodesy/ registration/ ingest/
-tiling/ manifest/ release/ provenance/ flywheel/`).
+## Contact
 
-## Design principles (enforced in code)
-
-1. Laptop = unit tests only — tiny `nano` configs, in-memory fakes, no import-time downloads.
-2. Frozen-vs-trained is a hard line — the FM is frozen after pretraining; only distilled students fly.
-3. Covariance is metric and geometry-derived, never from a cosine score.
-4. Environment guardrails are config-enforced, not convention.
+Alfredo Mensi and the X-ENDER Space s.r.o. Team — a.mensi@x-ender.com
