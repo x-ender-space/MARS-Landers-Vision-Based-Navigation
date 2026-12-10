@@ -1,0 +1,20 @@
+{
+ "pose_lcn": {
+  "vision_attempts": 163.0,
+  "vision_accepted": 137.0,
+  "terminal_median_m": 175.617407495838,
+  "terminal_p90_m": 201.31046616672177,
+  "final_err_h_m": 175.72277344390628,
+  "final_sigma_h_m": 10.007050115578934,
+  "terminal_nees_h_mean": 265.32047485914546
+ },
+ "none": {
+  "vision_attempts": 0.0,
+  "vision_accepted": 0.0,
+  "terminal_median_m": 156.73638007692338,
+  "terminal_p90_m": 173.76413447628448,
+  "final_err_h_m": 139.65803320585314,
+  "final_sigma_h_m": 175.34765984107753,
+  "terminal_nees_h_mean": 0.7806370924918801
+ }
+}

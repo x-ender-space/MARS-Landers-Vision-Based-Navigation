@@ -14,8 +14,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-V2 = "/mnt/mars-trn/v2"
-CODE = "/mnt/mars-trn/code/velarya_v2"
+CODE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+# Run outputs: the DGX tree when present, otherwise the snapshot committed in results/paper_inputs/.
+V2 = os.environ.get("VELARYA_V2_DATA") or (
+    "/mnt/mars-trn/v2" if os.path.isdir("/mnt/mars-trn/v2/results") else f"{CODE}/results/paper_inputs")
 OUT = os.environ.get("FIG_OUT", f"{CODE}/docs/paper/figs")
 os.makedirs(OUT, exist_ok=True)
 sys.path.insert(0, f"{CODE}/scripts/v2")
@@ -373,7 +375,7 @@ def fig_heads():
         axs[1].bar(np.arange(4) + (j - 1.5) * w, med, w, color=col, label=blab)
     axs[1].legend(fontsize=6.3, loc="upper left")
     axs[1].set_yscale("log")
-    axs[1].set_ylim(3, None)
+    axs[1].set_ylim(3, 1e4)
     axs[1].set_xticks(range(4))
     axs[1].set_xticklabels(labs)
     axs[1].set_xlabel("altitude above ground (km)")
@@ -517,7 +519,7 @@ def fig_storage():
 # ---------------------------------------------------------------- fig: Monte-Carlo
 def fig_mc():
     M = json.load(open(f"{V2}/paper_data/montecarlo.json"))
-    fig, ax = plt.subplots(figsize=(3.6, 2.6))
+    fig, ax = plt.subplots(figsize=(3.6, 3.2))
     lab = {"gaussian_assumption": ("Gaussian σ≈2 m assumption", PAL["none"]),
            "real_independent": ("real fixes, independent", PAL["pose2"]),
            "real_maptie": ("real fixes + map-tie bias", PAL["pose"]),
@@ -531,8 +533,9 @@ def fig_mc():
     ax.set_xscale("log")
     ax.set_xlabel("landing miss to aimpoint (m)")
     ax.set_ylabel("fraction of 1000 trials")
-    ax.legend(fontsize=6, loc="lower right")
+    ax.legend(fontsize=6.5, loc="lower center", bbox_to_anchor=(0.5, 1.02), ncol=1, frameon=False)
     ax.set_ylim(0, 1.02)
+    fig.tight_layout()
     save(fig, "fig_montecarlo")
 
 

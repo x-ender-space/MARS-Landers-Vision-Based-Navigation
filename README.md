@@ -33,6 +33,14 @@ Full write-up and results: [docs/V2_PROGRAM.md](docs/V2_PROGRAM.md).
 Run the real benchmark on the DGX: `source marstrn_v2.env && python scripts/v2/run_lvs_benchmark.py`
 (see `scripts/v2/`). Laptop gate: `pytest -m "not spark and not cloud"`.
 
+## Paper and demo videos
+
+- Paper: `docs/paper/trn_real_descent_ieee.tex` / `.pdf` (IEEE edition) and `docs/paper/trn_real_descent.tex` (source of
+  `docs/paper/paper.html`). Tables: `docs/paper/make_tables.py` (from `results/registry/`). Figures:
+  `docs/paper/make_figures.py` (inputs in `results/paper_inputs/`).
+- Videos: `demo/v2/navigation_real_{lvs,m2020_rdcam,msl_mardi}.mp4`, real descents replayed through the navigator;
+  see [demo/v2/README.md](demo/v2/README.md). Reproduce with `scripts/v2/demo_navigation_real.py --site <site>`.
+
 ## Quick start (laptop)
 
 ```bash

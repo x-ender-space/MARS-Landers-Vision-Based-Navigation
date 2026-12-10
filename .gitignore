@@ -28,3 +28,5 @@ outputs/        # hydra run dirs
 # large media
 *.mp4
 .venv/
+# the v2 demo videos with real descent images are part of the repo
+!demo/v2/*.mp4

@@ -1,0 +1,29 @@
+{
+ "nadir_v1": {
+  "vision_attempts": 73.0,
+  "vision_accepted": 47.0,
+  "terminal_median_m": 186.4889361083332,
+  "terminal_p90_m": 193.3177669796208,
+  "final_err_h_m": 186.70947979489907,
+  "final_sigma_h_m": 108.47783764049274,
+  "terminal_nees_h_mean": 2.670048454063293
+ },
+ "pose_grad": {
+  "vision_attempts": 73.0,
+  "vision_accepted": 58.0,
+  "terminal_median_m": 6.353430657883622,
+  "terminal_p90_m": 17.787830801107905,
+  "final_err_h_m": 5.829082505915995,
+  "final_sigma_h_m": 10.008051629691993,
+  "terminal_nees_h_mean": 1.4518930272118518
+ },
+ "none": {
+  "vision_attempts": 0.0,
+  "vision_accepted": 0.0,
+  "terminal_median_m": 159.75363691880796,
+  "terminal_p90_m": 199.94875785763995,
+  "final_err_h_m": 137.18872602657834,
+  "final_sigma_h_m": 183.12725814999595,
+  "terminal_nees_h_mean": 0.8724823770464848
+ }
+}
