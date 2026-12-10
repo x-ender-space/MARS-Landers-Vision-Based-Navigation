@@ -27,6 +27,10 @@ Embedding Maps](docs/paper/trn_real_descent_ieee.pdf) (IEEE format; LaTeX source
 
 ## Demo videos
 
+[![Curiosity MARDI descent at Gale crater replayed through the navigator](demo/v2/navigation_real_msl_mardi_preview.gif)](demo/v2/navigation_real_msl_mardi.mp4)
+
+*Curiosity MARDI descent at Gale crater (preview; click for the full-resolution video).*
+
 `demo/v2/navigation_real_{lvs,m2020_rdcam,msl_mardi}.mp4` replay the three real descents through the navigator. Each
 shows the real frame, the map rendered at the estimated pose, the trajectory, and the error against altitude.
 See [demo/v2/README.md](demo/v2/README.md).
