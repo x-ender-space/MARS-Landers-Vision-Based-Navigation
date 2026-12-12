@@ -43,7 +43,8 @@ Details in [demo/v2/README.md](demo/v2/README.md).
 
 [![Curiosity MARDI descent at Gale crater replayed through the navigator](demo/v2/navigation_real_msl_mardi_preview.gif)](demo/v2/navigation_real_msl_mardi.mp4)
 
-The videos are single runs (seed 0); the paper reports medians over five seeds.
+Each video is one run with one random starting error (about 150 m) and sensor noise; the paper reports the median of
+five such runs.
 
 ## Repository layout
 

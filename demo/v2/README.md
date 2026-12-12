@@ -15,8 +15,9 @@ The truth is the SPICE-reconstructed trajectory.
 | `navigation_real_m2020_rdcam.mp4` | Jezero · Perseverance Rover Down-Look camera | SIFT + bearing solver | 163 (134) | **3.9 m** | 73.7 m |
 | `navigation_real_msl_mardi.mp4` | Gale · Curiosity MARDI | LoFTR + bearing solver | 171 (154) | **4.4 m** | 58.3 m |
 
-These are single runs (seed 0, 150 m initial error). Five-seed medians are in the paper (Table "Replay of the real
-descents"). The no-vision error depends strongly on the seed (about 25–510 m across five seeds).
+Each video is one run with one random starting error (about 150 m) and sensor noise. The paper reports the median of
+five such runs (Table "Replay of the real descents"). The no-vision error depends strongly on that random draw (about
+25–510 m across the five runs).
 
 ## Panels
 - **Real frame.** The real descent frame, labelled ACCEPTED or REJECTED.
