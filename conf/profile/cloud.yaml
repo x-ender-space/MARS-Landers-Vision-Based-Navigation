@@ -1,0 +1,21 @@
+# Cloud H100 profile — full-corpus pretrain + ViT-L / DINOv2 only.
+name: cloud
+device: cuda
+bf16: true
+
+capabilities:
+  allow_download: false   # reads pre-built shards from object storage; no archive pulls
+  allow_train: true
+  has_isis: false         # no geodesy on cloud
+  has_blender: false
+  full_corpus: true       # this is the only profile allowed to run the full corpus
+  faiss_gpu: true
+
+dataloader:
+  backend: webdataset
+  num_workers: 16
+
+train:
+  grad_accum: 1
+  activation_checkpointing: true
+  fsdp: true

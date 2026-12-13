@@ -1,0 +1,8 @@
+# Fast-iteration FM size (Spark): ViT-S for ablations.
+size: vit_s
+patch: 16
+fusion_mode: attn
+mask_ratio: 0.75
+n_mineral_classes: 12
+warm_start: clay
+agg: gem

@@ -1,0 +1,14 @@
+# Cloud H100 burst environment. Full-corpus pretrain + ViT-L / DINOv2 only.
+# No ISIS/ASP (no geodesy here); reads pre-built WebDataset shards from object storage.
+name: velarya-cloud
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - numpy>=1.24
+  - scipy>=1.10
+  # torch with CUDA + flash-attn installed via pip/index for the H100 stack at deploy time.
+  - pip:
+      - -e ..[cloud]
+      - flash-attn

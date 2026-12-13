@@ -1,0 +1,27 @@
+# DGX Spark (GB10) environment. Ingest, geodesy, tiling, training, FAISS, rendering, flywheel.
+# The binary toolchain (GDAL/ISIS/ASP/faiss-gpu/blender) is conda-provided; the pure-python
+# tree is layered with `pip install -e ..[spark]` on top.
+#
+# NOTE: ISIS and Ames Stereo Pipeline are large; install per USGS-Astrogeology channel docs.
+# Pin exact versions at deploy time and capture them in the release manifest (provenance).
+name: velarya-spark
+channels:
+  - conda-forge
+  - usgs-astrogeology
+dependencies:
+  - python=3.10
+  - pip
+  - numpy>=1.24
+  - scipy>=1.10
+  - gdal>=3.6
+  - rasterio>=1.3
+  - libgdal
+  - isis>=8.0            # USGS ISIS: spiceinit, jigsaw, pointreg, cam2map
+  - ames_stereo_pipeline  # ASP: parallel_stereo, point2dem, pc_align
+  - faiss-gpu
+  - numba
+  # torch with CUDA is installed via pip/index appropriate to the GB10 stack at deploy time.
+  - pip:
+      - -e ..[spark]
+# Blender (for synth/render Stage B) is installed separately as an application binary and
+# invoked as a subprocess (see synth/render/blender_driver.py); it is NOT a conda dep here.

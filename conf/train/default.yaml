@@ -1,0 +1,10 @@
+# Pretraining hyperparameters (scaled by profile: epochs/steps differ laptop vs Spark/cloud).
+lr: 1.0e-3
+weight_decay: 0.05
+aux_weight: 0.1            # small: aux shapes but does not dominate (TRN §16.8)
+epochs: 1
+steps_per_epoch: 100      # webdataset is streamed; this bounds an epoch
+batch_size: 64
+shard_glob: null          # e.g. ${paths.shard_root}/ctx_global/*.tar  (set on Spark/cloud)
+checkpoint_every: 1       # epochs
+eval_every: 1             # epochs

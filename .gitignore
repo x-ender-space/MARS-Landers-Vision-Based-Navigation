@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# VELARYA runtime artifacts (data never lives in git — DVC pointers only)
+.data/
+.cache/
+.checkpoints/
+.mlruns/
+releases/
+*.tar
+*.npy
+outputs/        # hydra run dirs
+.hydra/
+
+# OS
+.DS_Store
+
+# large media
+*.mp4
+.venv/
+# the v2 demo videos with real descent images are part of the repo
+!demo/v2/*.mp4
+
+# Local working material, not part of the public repository
+docs/*.md
+docs/paper/mars_fm.tex
+docs/paper/trn_real_descent.tex
+docs/paper/paper.html
+docs/paper/build_html.py
+demo/*.md
+demo/*.png
+results/montecarlo_edl_1000.txt
+scripts/*.py
+scripts/*.sh
+results/lvs_v2/
+results/sites/

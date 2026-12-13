@@ -1,0 +1,8 @@
+# Production FM size (TRN §16.2): ViT-B/16, warm-started from an Earth geospatial FM.
+size: vit_b          # one of: nano | vit_s | vit_b | vit_l
+patch: 16
+fusion_mode: attn    # cross-band attention (default, not mean)
+mask_ratio: 0.75
+n_mineral_classes: 12
+warm_start: clay     # null | clay | prithvi | satmae  (loader resolved on Spark/cloud)
+agg: gem             # gem | netvlad

@@ -1,0 +1,26 @@
+name: ci
+
+# Laptop CI = the only always-on gate. CPU-only, no network, no GPU, no ISIS/ASP/blender.
+# Spark/cloud-marked tests self-skip here.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  laptop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install (dev extras)
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check src tests
+      - name: Type-check (correctness-critical packages)
+        run: mypy
+      - name: Unit tests (laptop gate)
+        run: pytest -m "not spark and not cloud" -q

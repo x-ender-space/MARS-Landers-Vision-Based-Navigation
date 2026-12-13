@@ -1,0 +1,9 @@
+# Large FM (cloud H100 only — full corpus, DINOv2 path). Gated by the FM eval upgrade
+# decision; do not run on Spark (multi-week wall-clock there).
+size: vit_l
+patch: 16
+fusion_mode: attn
+mask_ratio: 0.75
+n_mineral_classes: 12
+warm_start: clay
+agg: netvlad

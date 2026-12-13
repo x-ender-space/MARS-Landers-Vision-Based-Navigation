@@ -1,0 +1,18 @@
+# Laptop profile — authoring + CPU unit tests only.
+# Capability flags here are the hard guardrails: download/train/isis verbs assert these.
+name: laptop
+device: cpu
+bf16: false
+
+capabilities:
+  allow_download: false   # dataset downloads are forbidden on the laptop
+  allow_train: false      # no training on the laptop
+  has_isis: false         # no ISIS/ASP geodesy toolchain
+  has_blender: false      # no Blender rendering
+  full_corpus: false
+  faiss_gpu: false
+
+# Tiny defaults so anything that *is* exercised on the laptop stays fast.
+dataloader:
+  backend: fixtures       # in-memory synthetic stand-ins, never the real corpus
+  num_workers: 0

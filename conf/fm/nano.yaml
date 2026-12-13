@@ -1,0 +1,8 @@
+# Tiny CPU config — laptop smoke / unit tests only.
+size: nano
+patch: 8
+fusion_mode: attn
+mask_ratio: 0.5
+n_mineral_classes: 4
+warm_start: null
+agg: gem
